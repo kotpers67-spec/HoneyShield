@@ -35,6 +35,17 @@ export interface WfpBlockEntry {
   reason: string;
 }
 
+export interface LiveTcpConnection {
+  pid: number;
+  process_name: string;
+  exe_path: string;
+  local_addr: string;
+  local_port: number;
+  remote_addr: string;
+  remote_port: number;
+  state: string;
+}
+
 export interface ScanFinding {
   path: string;
   rules: string[];
@@ -55,6 +66,9 @@ export interface ProtectionStatus {
   is_admin: boolean;
   etw_active: boolean;
   wfp_active: boolean;
+  clipper_guard_active: boolean;
+  clipper_blocked_count: number;
+  vss_guard_active: boolean;
   active_decoys: number;
   triggered_count: number;
   quarantine_count: number;
@@ -75,6 +89,14 @@ export interface ActivityLogEntry {
   message: string;
 }
 
+export type UiStyle =
+  | 'swiss'
+  | 'liquid_glass'
+  | 'skeuomorphism'
+  | 'neumorphism'
+  | 'neobrutalism'
+  | 'claymorphism';
+
 export type NavPos = 'left' | 'right' | 'top' | 'bottom';
 export type NavMode = 'docked' | 'floating';
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -82,6 +104,7 @@ export type AnimDensity = 'off' | 'minimal' | 'full';
 export type WidgetId = 'status_cards' | 'quick_actions' | 'activity_log';
 
 export interface UiPreferences {
+  uiStyle: UiStyle;
   theme: ThemeMode;
   accent: string;
   glassEnabled: boolean;

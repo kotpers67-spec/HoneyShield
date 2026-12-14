@@ -9,7 +9,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
 use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
@@ -20,6 +20,9 @@ pub struct AppState {
     pub is_admin: bool,
     pub etw_running: Arc<AtomicBool>,
     pub wfp_active: Arc<AtomicBool>,
+    pub clipper_guard_active: Arc<AtomicBool>,
+    pub clipper_blocked_count: Arc<AtomicUsize>,
+    pub vss_guard_active: Arc<AtomicBool>,
     pub trust_signed: Arc<AtomicBool>,
     pub auto_quarantine: Arc<AtomicBool>,
     pub decoys: Arc<Mutex<Vec<DecoyEntry>>>,
@@ -68,6 +71,9 @@ impl AppState {
             is_admin,
             etw_running: Arc::new(AtomicBool::new(false)),
             wfp_active: Arc::new(AtomicBool::new(is_admin)),
+            clipper_guard_active: Arc::new(AtomicBool::new(true)),
+            clipper_blocked_count: Arc::new(AtomicUsize::new(0)),
+            vss_guard_active: Arc::new(AtomicBool::new(true)),
             trust_signed: Arc::new(AtomicBool::new(true)),
             auto_quarantine: Arc::new(AtomicBool::new(true)),
             decoys: Arc::new(Mutex::new(decoys)),
@@ -127,8 +133,11 @@ impl AppState {
 
         ProtectionStatus {
             is_admin: self.is_admin,
-            etw_active: self.etw_running.load(std::sync::atomic::Ordering::Relaxed),
-            wfp_active: self.wfp_active.load(std::sync::atomic::Ordering::Relaxed),
+            etw_active: self.etw_running.load(Ordering::Relaxed),
+            wfp_active: self.wfp_active.load(Ordering::Relaxed),
+            clipper_guard_active: self.clipper_guard_active.load(Ordering::Relaxed),
+            clipper_blocked_count: self.clipper_blocked_count.load(Ordering::Relaxed),
+            vss_guard_active: self.vss_guard_active.load(Ordering::Relaxed),
             active_decoys,
             triggered_count,
             quarantine_count,

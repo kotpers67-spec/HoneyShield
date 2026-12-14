@@ -82,6 +82,9 @@ pub struct ProtectionStatus {
     pub is_admin: bool,
     pub etw_active: bool,
     pub wfp_active: bool,
+    pub clipper_guard_active: bool,
+    pub clipper_blocked_count: usize,
+    pub vss_guard_active: bool,
     pub active_decoys: usize,
     pub triggered_count: usize,
     pub quarantine_count: usize,
@@ -89,6 +92,18 @@ pub struct ProtectionStatus {
     pub trust_signed_microsoft: bool,
     pub auto_quarantine: bool,
     pub data_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveTcpConnection {
+    pub pid: u32,
+    pub process_name: String,
+    pub exe_path: String,
+    pub local_addr: String,
+    pub local_port: u16,
+    pub remote_addr: String,
+    pub remote_port: u16,
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

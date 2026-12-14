@@ -1940,6 +1940,7 @@ dependencies = [
  "hex",
  "jwalk",
  "rayon",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",
