@@ -55,11 +55,10 @@ const DEFAULT_PREFS: UiPreferences = {
 };
 
 const ACCENT_PRESETS = [
-  { name: 'Изумруд', value: '#10b981' },
-  { name: 'Небо', value: '#3b82f6' },
-  { name: 'Фиалка', value: '#8b5cf6' },
-  { name: 'Янтарь', value: '#f59e0b' },
-  { name: 'Рубин', value: '#ef4444' },
+  { name: 'Emerald', value: '#10b981' },
+  { name: 'Cobalt', value: '#3b82f6' },
+  { name: 'Amber', value: '#f59e0b' },
+  { name: 'Crimson', value: '#ef4444' },
 ];
 
 type TabId = 'dashboard' | 'decoys' | 'quarantine' | 'scanner' | 'settings';
