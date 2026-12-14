@@ -1,0 +1,1022 @@
+import { useEffect, useState, useCallback } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import {
+  ShieldCheck,
+  ShieldAlert,
+  Bug,
+  Lock,
+  WifiOff,
+  Search,
+  Sliders,
+  Plus,
+  Trash2,
+  RotateCcw,
+  RefreshCw,
+  ArrowUp,
+  ArrowDown,
+  Activity,
+  FolderSearch,
+  CheckCircle2,
+  AlertTriangle,
+} from 'lucide-react';
+import { WindowTitleBar } from './components/WindowTitleBar';
+import { TactileToggle } from './components/TactileToggle';
+import { ThreatAlertModal } from './components/ThreatAlertModal';
+import type {
+  ActivityLogEntry,
+  AnimDensity,
+  DecoyEntry,
+  NavMode,
+  NavPos,
+  ProtectionStatus,
+  QuarantineItem,
+  ScanResult,
+  ThemeMode,
+  ThreatAlertEvent,
+  UiPreferences,
+  WfpBlockEntry,
+  WidgetId,
+} from './types';
+
+const PREFS_KEY = 'honeyshield_ui_prefs_v1';
+
+const DEFAULT_PREFS: UiPreferences = {
+  theme: 'dark',
+  accent: '#10b981',
+  glassEnabled: true,
+  blurPx: 14,
+  ambientEnabled: true,
+  animDensity: 'full',
+  navPos: 'left',
+  navMode: 'docked',
+  widgetOrder: ['status_cards', 'quick_actions', 'activity_log'],
+  hiddenWidgets: [],
+};
+
+const ACCENT_PRESETS = [
+  { name: 'Изумруд', value: '#10b981' },
+  { name: 'Небо', value: '#3b82f6' },
+  { name: 'Фиалка', value: '#8b5cf6' },
+  { name: 'Янтарь', value: '#f59e0b' },
+  { name: 'Рубин', value: '#ef4444' },
+];
+
+type TabId = 'dashboard' | 'decoys' | 'quarantine' | 'scanner' | 'settings';
+
+export function App() {
+  const [tab, setTab] = useState<TabId>('dashboard');
+  const [status, setStatus] = useState<ProtectionStatus | null>(null);
+  const [decoys, setDecoys] = useState<DecoyEntry[]>([]);
+  const [quarantine, setQuarantine] = useState<QuarantineItem[]>([]);
+  const [wfpBlocks, setWfpBlocks] = useState<WfpBlockEntry[]>([]);
+  const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
+  const [activeAlert, setActiveAlert] = useState<ThreatAlertEvent | null>(null);
+
+  // Decoy form
+  const [customDecoyPath, setCustomDecoyPath] = useState('');
+  const [customDecoyName, setCustomDecoyName] = useState('');
+
+  // Scanner state
+  const [scanTarget, setScanTarget] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [scanResult, setScanResult] = useState<ScanResult | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  // UI Preferences
+  const [prefs, setPrefs] = useState<UiPreferences>(() => {
+    try {
+      const saved = localStorage.getItem(PREFS_KEY);
+      if (saved) return { ...DEFAULT_PREFS, ...JSON.parse(saved) };
+    } catch {
+      // ignore
+    }
+    return DEFAULT_PREFS;
+  });
+
+  useEffect(() => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+
+    const resolvedTheme =
+      prefs.theme === 'system'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'dark'
+          : 'light'
+        : prefs.theme;
+    document.documentElement.setAttribute('data-theme', resolvedTheme);
+    document.documentElement.style.setProperty('--accent', prefs.accent);
+    document.documentElement.style.setProperty('--lg-blur', `${prefs.blurPx}px`);
+  }, [prefs]);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [st, dc, qr, wf, lg] = await Promise.all([
+        invoke<ProtectionStatus>('get_protection_status'),
+        invoke<DecoyEntry[]>('list_decoys'),
+        invoke<QuarantineItem[]>('list_quarantine'),
+        invoke<WfpBlockEntry[]>('list_wfp_blocks'),
+        invoke<ActivityLogEntry[]>('list_logs'),
+      ]);
+      setStatus(st);
+      setDecoys(dc);
+      setQuarantine(qr);
+      setWfpBlocks(wf);
+      setLogs(lg);
+    } catch (e) {
+      setErrorBanner(String(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAll();
+    const timer = setInterval(refreshAll, 4000);
+    const unlistenPromise = listen<ThreatAlertEvent>('threat-detected', (event) => {
+      setActiveAlert(event.payload);
+      refreshAll();
+    });
+    return () => {
+      clearInterval(timer);
+      unlistenPromise.then((u) => u()).catch(() => {});
+    };
+  }, [refreshAll]);
+
+  const handleToggleEtw = async (enable: boolean) => {
+    setErrorBanner(null);
+    try {
+      const st = await invoke<ProtectionStatus>('toggle_etw_monitor', { enable });
+      setStatus(st);
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(String(e));
+    }
+  };
+
+  const handleToggleTrustSigned = async (trust: boolean) => {
+    const st = await invoke<ProtectionStatus>('set_trust_signed', { trust });
+    setStatus(st);
+  };
+
+  const handleAddDecoy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customDecoyPath.trim()) return;
+    setErrorBanner(null);
+    try {
+      await invoke('add_custom_decoy', {
+        path: customDecoyPath.trim(),
+        name: customDecoyName.trim() || null,
+      });
+      setCustomDecoyPath('');
+      setCustomDecoyName('');
+      await refreshAll();
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleDeleteQuarantine = async (id: string) => {
+    try {
+      await invoke('delete_quarantine_item', { id });
+      if (activeAlert?.quarantine_item.id === id) setActiveAlert(null);
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(String(e));
+    }
+  };
+
+  const handleRestoreQuarantine = async (id: string) => {
+    try {
+      await invoke('restore_quarantine_item', { id, addToAllowlist: true });
+      if (activeAlert?.quarantine_item.id === id) setActiveAlert(null);
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(String(e));
+    }
+  };
+
+  const handleUnblockWfp = async (id: string) => {
+    try {
+      await invoke('unblock_wfp', { id });
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(String(e));
+    }
+  };
+
+  const handleRunScan = async (customPath?: string) => {
+    setScanning(true);
+    setErrorBanner(null);
+    try {
+      const res = await invoke<ScanResult>('run_yara_scan', {
+        customPath: customPath ?? (scanTarget.trim() || null),
+      });
+      setScanResult(res);
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(String(e));
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleQuarantineScanned = async (path: string) => {
+    try {
+      await invoke('quarantine_scanned_file', { path });
+      setScanResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              findings: prev.findings.filter((f) => f.path !== path),
+            }
+          : null,
+      );
+      await refreshAll();
+    } catch (e) {
+      setErrorBanner(String(e));
+    }
+  };
+
+  const moveWidget = (id: WidgetId, dir: -1 | 1) => {
+    setPrefs((prev) => {
+      const idx = prev.widgetOrder.indexOf(id);
+      if (idx < 0) return prev;
+      const target = idx + dir;
+      if (target < 0 || target >= prev.widgetOrder.length) return prev;
+      const copy = [...prev.widgetOrder];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      return { ...prev, widgetOrder: copy };
+    });
+  };
+
+  const toggleWidgetVisibility = (id: WidgetId) => {
+    setPrefs((prev) => {
+      const exists = prev.hiddenWidgets.includes(id);
+      return {
+        ...prev,
+        hiddenWidgets: exists
+          ? prev.hiddenWidgets.filter((w) => w !== id)
+          : [...prev.hiddenWidgets, id],
+      };
+    });
+  };
+
+  const navItems: { id: TabId; label: string; icon: React.ReactNode; badge?: number }[] = [
+    { id: 'dashboard', label: 'Обзор', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'decoys', label: 'Приманки', icon: <Bug className="w-4 h-4" />, badge: status?.active_decoys },
+    {
+      id: 'quarantine',
+      label: 'Карантин и Сеть',
+      icon: <Lock className="w-4 h-4" />,
+      badge: status?.quarantine_count,
+    },
+    { id: 'scanner', label: 'Сканер YARA-X', icon: <Search className="w-4 h-4" /> },
+    { id: 'settings', label: 'Персонализация', icon: <Sliders className="w-4 h-4" /> },
+  ];
+
+  const widgetLabels: Record<WidgetId, string> = {
+    status_cards: 'Телеметрия защиты',
+    quick_actions: 'Быстрые действия',
+    activity_log: 'Журнал перехватов',
+  };
+
+  return (
+    <div
+      className={`flex flex-col h-screen w-screen overflow-hidden ${
+        prefs.glassEnabled ? 'glass-enabled' : ''
+      } ${prefs.animDensity === 'off' ? 'anim-off' : ''}`}
+    >
+      <WindowTitleBar title="HoneyShield — Антивирус-ловушка" status={status} />
+
+      <div
+        className="workspace"
+        data-nav-pos={prefs.navPos}
+        data-nav-mode={prefs.navMode}
+      >
+        {prefs.ambientEnabled && <div className="ambient-layer" />}
+
+        <nav className="app-nav" aria-label="Основная навигация">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`nav-item ${tab === item.id ? 'is-active' : ''}`}
+            >
+              {item.icon}
+              <span className="truncate">{item.label}</span>
+              {typeof item.badge === 'number' && item.badge > 0 && (
+                <span className="ml-auto px-2 py-0.5 text-[11px] font-mono-num rounded-full tactile-well text-[var(--accent)]">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </nav>
+
+        <main className="app-main space-y-6">
+          {errorBanner && (
+            <div className="rounded-xl p-3.5 tactile-card border border-[var(--accent-danger)]/50 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-[var(--accent-danger)]">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{errorBanner}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setErrorBanner(null)}
+                className="text-xs text-[var(--fg-muted)] hover:text-[var(--fg-primary)]"
+              >
+                Скрыть
+              </button>
+            </div>
+          )}
+
+          {status && !status.is_admin && (
+            <div className="rounded-xl p-3.5 tactile-card border border-[var(--accent-warm)]/50 flex items-center gap-3 text-xs text-[var(--accent-warm)]">
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>
+                Запущено без прав администратора. Для перехвата PID через ETW и блокировки сети через WFP перезапустите HoneyShield от имени администратора.
+              </span>
+            </div>
+          )}
+
+          {tab === 'dashboard' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold tracking-tight text-[var(--fg-primary)]">
+                    Центр защиты
+                  </h1>
+                  <p className="text-sm text-[var(--fg-secondary)]">
+                    Перехват стиллеров на уровне ядра (ETW + WFP) и быстрый сканер YARA-X
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl tactile-card">
+                  <span className="text-xs font-medium text-[var(--fg-secondary)]">
+                    ETW-монитор приманок
+                  </span>
+                  <TactileToggle
+                    checked={Boolean(status?.etw_active)}
+                    onChange={handleToggleEtw}
+                    label="Включить ETW-монитор"
+                  />
+                </div>
+              </div>
+
+              {prefs.widgetOrder
+                .filter((w) => !prefs.hiddenWidgets.includes(w))
+                .map((widgetId) => {
+                  if (widgetId === 'status_cards') {
+                    return (
+                      <section key={widgetId} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="rounded-2xl tactile-card p-4 space-y-2">
+                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                            <span>Активные приманки</span>
+                            <Bug className="w-4 h-4 text-[var(--accent)]" />
+                          </div>
+                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
+                            {status?.active_decoys ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--fg-secondary)]">
+                            Браузеры, крипто, секреты
+                          </div>
+                        </div>
+
+                        <div className="rounded-2xl tactile-card p-4 space-y-2">
+                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                            <span>Срабатываний</span>
+                            <ShieldAlert className="w-4 h-4 text-[var(--accent-danger)]" />
+                          </div>
+                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
+                            {status?.triggered_count ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--fg-secondary)]">
+                            Поймано за всё время
+                          </div>
+                        </div>
+
+                        <div className="rounded-2xl tactile-card p-4 space-y-2">
+                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                            <span>В карантине</span>
+                            <Lock className="w-4 h-4 text-[var(--accent-warm)]" />
+                          </div>
+                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
+                            {status?.quarantine_count ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--fg-secondary)]">
+                            Изолировано AES/XOR
+                          </div>
+                        </div>
+
+                        <div className="rounded-2xl tactile-card p-4 space-y-2">
+                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                            <span>WFP-блокировок сети</span>
+                            <WifiOff className="w-4 h-4 text-[var(--accent-info)]" />
+                          </div>
+                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
+                            {status?.wfp_blocks_count ?? 0}
+                          </div>
+                          <div className="text-[11px] text-[var(--fg-secondary)]">
+                            Фильтры ядра V4/V6
+                          </div>
+                        </div>
+                      </section>
+                    );
+                  }
+
+                  if (widgetId === 'quick_actions') {
+                    return (
+                      <section key={widgetId} className="rounded-2xl tactile-card p-5 space-y-4">
+                        <h2 className="text-sm font-semibold text-[var(--fg-primary)]">
+                          Быстрые действия
+                        </h2>
+                        <div className="flex flex-wrap gap-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTab('scanner');
+                              handleRunScan();
+                            }}
+                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer"
+                          >
+                            <Search className="w-4 h-4" />
+                            Быстрая проверка YARA-X
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => invoke('redeploy_decoys').then(refreshAll)}
+                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
+                          >
+                            <RefreshCw className="w-4 h-4 text-[var(--accent)]" />
+                            Обновить приманки
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTab('quarantine')}
+                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
+                          >
+                            <Lock className="w-4 h-4 text-[var(--accent-warm)]" />
+                            Открыть карантин
+                          </button>
+                        </div>
+                      </section>
+                    );
+                  }
+
+                  return (
+                    <section key={widgetId} className="rounded-2xl tactile-card p-5 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h2 className="text-sm font-semibold text-[var(--fg-primary)] flex items-center gap-2">
+                          <Activity className="w-4 h-4 text-[var(--accent)]" />
+                          Журнал событий
+                        </h2>
+                        <span className="text-xs font-mono-num text-[var(--fg-muted)]">
+                          {logs.length} записей
+                        </span>
+                      </div>
+                      <div className="rounded-xl tactile-well p-3 max-h-56 overflow-y-auto space-y-2">
+                        {logs.length === 0 ? (
+                          <p className="text-xs text-[var(--fg-muted)]">Событий пока нет.</p>
+                        ) : (
+                          logs.slice(0, 25).map((log, i) => (
+                            <div
+                              key={i}
+                              className="flex items-start gap-2.5 text-xs border-b border-[var(--hairline)] pb-1.5 last:border-0"
+                            >
+                              <span className="font-mono-num text-[11px] text-[var(--fg-muted)] shrink-0">
+                                {new Date(log.timestamp).toLocaleTimeString()}
+                              </span>
+                              <span
+                                className="font-medium break-all"
+                                style={{
+                                  color:
+                                    log.level === 'critical'
+                                      ? 'var(--accent-danger)'
+                                      : log.level === 'warn'
+                                      ? 'var(--accent-warm)'
+                                      : 'var(--fg-secondary)',
+                                }}
+                              >
+                                {log.message}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+            </div>
+          )}
+
+          {tab === 'decoys' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl font-bold text-[var(--fg-primary)]">Приманки для стиллеров</h1>
+                  <p className="text-sm text-[var(--fg-secondary)]">
+                    Любой неизвестный процесс, обратившийся к этим файлам, мгновенно блокируется
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => invoke('redeploy_decoys').then(refreshAll)}
+                  className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-[var(--accent)]" />
+                  Восстановить все базовые приманки
+                </button>
+              </div>
+
+              <form onSubmit={handleAddDecoy} className="rounded-2xl tactile-card p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-[var(--fg-primary)]">
+                  Добавить свою приманку
+                </h2>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    value={customDecoyPath}
+                    onChange={(e) => setCustomDecoyPath(e.target.value)}
+                    placeholder="Путь, например C:\Users\User\Desktop\passwords.txt"
+                    className="md:col-span-2 px-3.5 py-2.5 rounded-xl tactile-well text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+                  />
+                  <input
+                    type="text"
+                    value={customDecoyName}
+                    onChange={(e) => setCustomDecoyName(e.target.value)}
+                    placeholder="Название (необязательно)"
+                    className="px-3.5 py-2.5 rounded-xl tactile-well text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="keycap-btn px-4 py-2 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Создать приманку
+                </button>
+              </form>
+
+              <div className="grid grid-cols-1 gap-3">
+                {decoys.map((d) => (
+                  <div
+                    key={d.id}
+                    className="rounded-2xl tactile-card p-4 flex flex-wrap items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-semibold text-[var(--fg-primary)] truncate">
+                          {d.name}
+                        </span>
+                        <span className="text-[11px] px-2 py-0.5 rounded-md tactile-well text-[var(--accent)]">
+                          {d.category}
+                        </span>
+                      </div>
+                      <p className="text-xs font-mono-num text-[var(--fg-muted)] truncate">{d.path}</p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span
+                        className="text-xs font-mono-num px-2.5 py-1 rounded-full tactile-well"
+                        style={{
+                          color:
+                            d.status === 'Triggered' ? 'var(--accent-danger)' : 'var(--accent)',
+                        }}
+                      >
+                        {d.status === 'Triggered'
+                          ? `Сработала (${d.trigger_count})`
+                          : 'Активна'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => invoke('remove_decoy', { id: d.id }).then(refreshAll)}
+                        aria-label="Удалить приманку"
+                        className="keycap-btn p-2 rounded-xl bg-[var(--bg-raised)] text-[var(--fg-muted)] hover:text-[var(--accent-danger)] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === 'quarantine' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold text-[var(--fg-primary)]">Карантин и Блокировки сети</h1>
+                <p className="text-sm text-[var(--fg-secondary)]">
+                  Изолированные угрозы и активные правила Windows Filtering Platform (WFP)
+                </p>
+              </div>
+
+              <section className="space-y-3">
+                <h2 className="text-sm font-semibold text-[var(--fg-primary)]">
+                  Пойманные процессы и файлы ({quarantine.length})
+                </h2>
+                {quarantine.length === 0 ? (
+                  <div className="rounded-2xl tactile-card p-6 text-center text-xs text-[var(--fg-muted)]">
+                    Карантин пуст — угроз не обнаружено.
+                  </div>
+                ) : (
+                  quarantine.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-2xl tactile-card p-4 flex flex-wrap items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-bold text-[var(--fg-primary)]">
+                            {item.process_name}
+                          </span>
+                          <span className="text-[11px] font-mono-num px-2 py-0.5 rounded-md tactile-well text-[var(--fg-secondary)]">
+                            {item.status}
+                          </span>
+                          {item.wfp_blocked && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--accent-info)]/15 text-[var(--accent-info)]">
+                              WFP Сеть заблокирована
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-mono-num text-[var(--fg-muted)] truncate">
+                          {item.original_path}
+                        </p>
+                        <p className="text-[11px] text-[var(--fg-secondary)] truncate">
+                          Причина: {item.decoy_hit}
+                        </p>
+                      </div>
+
+                      {item.status === 'Quarantined' && (
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreQuarantine(item.id)}
+                            className="keycap-btn px-3 py-2 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-secondary)] flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Восстановить
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteQuarantine(item.id)}
+                            className="keycap-btn px-3 py-2 rounded-xl bg-[var(--accent-danger)] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Удалить
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </section>
+
+              <section className="space-y-3">
+                <h2 className="text-sm font-semibold text-[var(--fg-primary)]">
+                  Активные WFP-блокировки интернета ({wfpBlocks.length})
+                </h2>
+                {wfpBlocks.length === 0 ? (
+                  <div className="rounded-2xl tactile-card p-6 text-center text-xs text-[var(--fg-muted)]">
+                    Нет заблокированных программ в WFP.
+                  </div>
+                ) : (
+                  wfpBlocks.map((b) => (
+                    <div
+                      key={b.id}
+                      className="rounded-2xl tactile-card p-4 flex flex-wrap items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs font-mono-num text-[var(--fg-primary)] truncate">
+                          {b.exe_path}
+                        </p>
+                        <p className="text-[11px] text-[var(--fg-muted)] truncate">{b.reason}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleUnblockWfp(b.id)}
+                        className="keycap-btn px-3 py-2 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] cursor-pointer"
+                      >
+                        Разблокировать сеть
+                      </button>
+                    </div>
+                  ))
+                )}
+              </section>
+            </div>
+          )}
+
+          {tab === 'scanner' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold text-[var(--fg-primary)]">Быстрый сканер YARA-X</h1>
+                <p className="text-sm text-[var(--fg-secondary)]">
+                  Многопоточный движок VirusTotal YARA-X на Rust с низким приоритетом I/O, проверкой подписи и энтропии
+                </p>
+              </div>
+
+              <div className="rounded-2xl tactile-card p-5 space-y-4">
+                <div className="flex flex-wrap gap-3">
+                  <input
+                    type="text"
+                    value={scanTarget}
+                    onChange={(e) => setScanTarget(e.target.value)}
+                    placeholder="Оставьте пустым для быстрой проверки (Загрузки, Рабочий стол, Temp, Автозагрузка)"
+                    className="flex-1 min-w-[240px] px-3.5 py-2.5 rounded-xl tactile-well text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+                  />
+                  <button
+                    type="button"
+                    disabled={scanning}
+                    onClick={() => handleRunScan()}
+                    className="keycap-btn px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <FolderSearch className="w-4 h-4" />
+                    {scanning ? 'Сканирование...' : 'Запустить проверку'}
+                  </button>
+                </div>
+
+                {scanResult && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                    <div className="rounded-xl tactile-well p-3">
+                      <span className="text-[11px] text-[var(--fg-muted)]">Проверено файлов</span>
+                      <div className="text-lg font-bold font-mono-num">{scanResult.scanned_files}</div>
+                    </div>
+                    <div className="rounded-xl tactile-well p-3">
+                      <span className="text-[11px] text-[var(--fg-muted)]">Найдено угроз</span>
+                      <div
+                        className="text-lg font-bold font-mono-num"
+                        style={{
+                          color: scanResult.threats_found > 0 ? 'var(--accent-danger)' : 'var(--accent)',
+                        }}
+                      >
+                        {scanResult.threats_found}
+                      </div>
+                    </div>
+                    <div className="rounded-xl tactile-well p-3">
+                      <span className="text-[11px] text-[var(--fg-muted)]">Время</span>
+                      <div className="text-lg font-bold font-mono-num">{scanResult.duration_ms} мс</div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {scanResult && scanResult.findings.length === 0 && (
+                <div className="rounded-2xl tactile-card p-6 flex items-center gap-3 text-sm text-[var(--accent)]">
+                  <CheckCircle2 className="w-5 h-5" />
+                  <span>Угроз по базам YARA-X и эвристике не обнаружено.</span>
+                </div>
+              )}
+
+              {scanResult && scanResult.findings.length > 0 && (
+                <div className="space-y-3">
+                  {scanResult.findings.map((f) => (
+                    <div
+                      key={f.path}
+                      className="rounded-2xl tactile-card p-4 flex flex-wrap items-center justify-between gap-4 border border-[var(--accent-danger)]/40"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-[var(--accent-danger)]/20 text-[var(--accent-danger)]">
+                            {f.severity}
+                          </span>
+                          <span className="text-xs font-mono-num text-[var(--fg-primary)]">
+                            {f.rules.join(', ')}
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono-num text-[var(--fg-muted)] truncate">{f.path}</p>
+                        <p className="text-[11px] font-mono-num text-[var(--fg-secondary)]">
+                          Энтропия: {f.entropy} | Подпись: {f.is_signed ? 'Есть' : 'Нет'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleQuarantineScanned(f.path)}
+                        className="keycap-btn px-3.5 py-2 rounded-xl bg-[var(--accent-danger)] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        В карантин
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'settings' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="text-2xl font-bold text-[var(--fg-primary)]">Персонализация и Защита</h1>
+                <p className="text-sm text-[var(--fg-secondary)]">
+                  Настройки внешнего вида SWA Windows UI и параметров белого списка
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <section className="rounded-2xl tactile-card p-5 space-y-4">
+                  <h2 className="text-sm font-semibold text-[var(--fg-primary)]">Тема и Акцент</h2>
+
+                  <div className="space-y-2">
+                    <span className="text-xs text-[var(--fg-muted)]">Режим темы</span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['dark', 'light', 'system'] as ThemeMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, theme: mode }))}
+                          className={`keycap-btn px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${
+                            prefs.theme === mode
+                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
+                          }`}
+                        >
+                          {mode === 'dark' ? 'Тёмная' : mode === 'light' ? 'Светлая' : 'Системная'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-xs text-[var(--fg-muted)]">Акцентный цвет</span>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {ACCENT_PRESETS.map((a) => (
+                        <button
+                          key={a.value}
+                          type="button"
+                          title={a.name}
+                          onClick={() => setPrefs((p) => ({ ...p, accent: a.value }))}
+                          className="w-8 h-8 rounded-full border-2 cursor-pointer transition-transform hover:scale-110"
+                          style={{
+                            backgroundColor: a.value,
+                            borderColor: prefs.accent === a.value ? '#ffffff' : 'transparent',
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2">
+                    <span className="text-xs text-[var(--fg-secondary)]">Liquid Glass (Матовое стекло)</span>
+                    <TactileToggle
+                      checked={prefs.glassEnabled}
+                      onChange={(v) => setPrefs((p) => ({ ...p, glassEnabled: v }))}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-[var(--fg-secondary)]">Интенсивность размытия</span>
+                      <span className="font-mono-num min-w-[4ch] text-right">{prefs.blurPx}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={28}
+                      value={prefs.blurPx}
+                      onChange={(e) => setPrefs((p) => ({ ...p, blurPx: Number(e.target.value) }))}
+                      className="w-full accent-[var(--accent)]"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-[var(--fg-secondary)]">Ambient-градиенты фона</span>
+                    <TactileToggle
+                      checked={prefs.ambientEnabled}
+                      onChange={(v) => setPrefs((p) => ({ ...p, ambientEnabled: v }))}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-xs text-[var(--fg-muted)]">Плотность анимаций</span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['off', 'minimal', 'full'] as AnimDensity[]).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, animDensity: d }))}
+                          className={`keycap-btn px-3 py-1.5 rounded-xl text-xs cursor-pointer ${
+                            prefs.animDensity === d
+                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
+                          }`}
+                        >
+                          {d === 'off' ? 'Выкл' : d === 'minimal' ? 'Минимум' : 'Полные'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="rounded-2xl tactile-card p-5 space-y-4">
+                  <h2 className="text-sm font-semibold text-[var(--fg-primary)]">
+                    Расположение меню и Виджеты
+                  </h2>
+
+                  <div className="space-y-2">
+                    <span className="text-xs text-[var(--fg-muted)]">Сторона панели навигации</span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['left', 'right', 'top', 'bottom'] as NavPos[]).map((pos) => (
+                        <button
+                          key={pos}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, navPos: pos }))}
+                          className={`keycap-btn px-3 py-1.5 rounded-xl text-xs cursor-pointer ${
+                            prefs.navPos === pos
+                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
+                          }`}
+                        >
+                          {pos === 'left'
+                            ? 'Слева'
+                            : pos === 'right'
+                            ? 'Справа'
+                            : pos === 'top'
+                            ? 'Сверху'
+                            : 'Снизу'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-xs text-[var(--fg-muted)]">Стиль панели</span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['docked', 'floating'] as NavMode[]).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setPrefs((p) => ({ ...p, navMode: m }))}
+                          className={`keycap-btn px-3 py-1.5 rounded-xl text-xs cursor-pointer ${
+                            prefs.navMode === m
+                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
+                          }`}
+                        >
+                          {m === 'docked' ? 'Встроенная' : 'Плавающая'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 pt-1">
+                    <span className="text-xs text-[var(--fg-muted)]">Порядок и видимость виджетов</span>
+                    <div className="space-y-2">
+                      {prefs.widgetOrder.map((wId, idx) => (
+                        <div
+                          key={wId}
+                          className="flex items-center justify-between gap-2 p-2.5 rounded-xl tactile-well"
+                        >
+                          <span className="text-xs text-[var(--fg-primary)]">
+                            {widgetLabels[wId]}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveWidget(wId, -1)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-raised)] disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === prefs.widgetOrder.length - 1}
+                              onClick={() => moveWidget(wId, 1)}
+                              className="p-1.5 rounded-lg bg-[var(--bg-raised)] disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <TactileToggle
+                              checked={!prefs.hiddenWidgets.includes(wId)}
+                              onChange={() => toggleWidgetVisibility(wId)}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--hairline)]">
+                    <span className="text-xs text-[var(--fg-secondary)]">
+                      Доверять подписанным системным файлам (WinVerifyTrust)
+                    </span>
+                    <TactileToggle
+                      checked={Boolean(status?.trust_signed_microsoft)}
+                      onChange={handleToggleTrustSigned}
+                    />
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+
+      <ThreatAlertModal
+        alert={activeAlert}
+        onDelete={handleDeleteQuarantine}
+        onKeep={() => setActiveAlert(null)}
+        onRestore={handleRestoreQuarantine}
+      />
+    </div>
+  );
+}
+
+export default App;
