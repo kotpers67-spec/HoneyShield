@@ -212,6 +212,58 @@ impl AppState {
         self.save_wfp_blocks();
         Ok(())
     }
+
+    pub fn list_allowlist(&self) -> Vec<String> {
+        self.allowlist.lock().map(|a| a.clone()).unwrap_or_default()
+    }
+
+    pub fn add_allowlist_entry(&self, path: String) -> Result<Vec<String>, String> {
+        let trimmed = path.trim().to_string();
+        if trimmed.is_empty() {
+            return Err("Путь для исключения не может быть пустым".to_string());
+        }
+        let updated = {
+            let mut al = self
+                .allowlist
+                .lock()
+                .map_err(|_| "Не удалось заблокировать список исключений".to_string())?;
+            if !al.iter().any(|x| x.eq_ignore_ascii_case(&trimmed)) {
+                al.push(trimmed.clone());
+                save_json(&self.data_dir.join("allowlist.json"), &*al);
+            }
+            al.clone()
+        };
+        self.push_log("info", &format!("Добавлено в исключения: {trimmed}"));
+        Ok(updated)
+    }
+
+    pub fn remove_allowlist_entry(&self, path: String) -> Result<Vec<String>, String> {
+        let trimmed = path.trim();
+        let updated = {
+            let mut al = self
+                .allowlist
+                .lock()
+                .map_err(|_| "Не удалось заблокировать список исключений".to_string())?;
+            al.retain(|x| !x.eq_ignore_ascii_case(trimmed));
+            save_json(&self.data_dir.join("allowlist.json"), &*al);
+            al.clone()
+        };
+        self.push_log("info", &format!("Удалено из исключений: {trimmed}"));
+        Ok(updated)
+    }
+
+    pub fn export_logs(&self) -> Result<String, String> {
+        let logs = self
+            .logs
+            .lock()
+            .map_err(|_| "Не удалось прочитать журнал".to_string())?
+            .clone();
+        let filename = format!("honeyshield-logs-{}.json", Utc::now().format("%Y%m%d-%H%M%S"));
+        let export_path = self.data_dir.join(filename);
+        let json = serde_json::to_string_pretty(&logs).map_err(|e| e.to_string())?;
+        fs::write(&export_path, json).map_err(|e| e.to_string())?;
+        Ok(export_path.to_string_lossy().to_string())
+    }
 }
 
 pub fn load_json<T: DeserializeOwned>(path: &Path) -> Option<T> {

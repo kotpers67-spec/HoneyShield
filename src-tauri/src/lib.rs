@@ -340,6 +340,26 @@ fn list_logs(state: State<'_, Arc<AppState>>) -> Vec<ActivityLogEntry> {
 }
 
 #[tauri::command]
+fn list_allowlist(state: State<'_, Arc<AppState>>) -> Vec<String> {
+    state.list_allowlist()
+}
+
+#[tauri::command]
+fn add_allowlist_entry(state: State<'_, Arc<AppState>>, path: String) -> Result<Vec<String>, String> {
+    state.add_allowlist_entry(path)
+}
+
+#[tauri::command]
+fn remove_allowlist_entry(state: State<'_, Arc<AppState>>, path: String) -> Result<Vec<String>, String> {
+    state.remove_allowlist_entry(path)
+}
+
+#[tauri::command]
+fn export_logs(state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    state.export_logs()
+}
+
+#[tauri::command]
 async fn run_yara_scan(
     state: State<'_, Arc<AppState>>,
     custom_path: Option<String>,
@@ -434,6 +454,7 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let state_for_etw = Arc::clone(&shared_state);
+            let state_for_tray = Arc::clone(&shared_state);
 
             // System Tray Icon + Menu
             if let Ok(open_i) = MenuItem::with_id(app, "open", "Открыть HoneyShield", true, None::<&str>) {
@@ -442,7 +463,7 @@ pub fn run() {
                         let mut builder = TrayIconBuilder::new()
                             .menu(&menu)
                             .tooltip("HoneyShield — Антивирус-ловушка")
-                            .on_menu_event(|app, event| match event.id.as_ref() {
+                            .on_menu_event(move |app, event| match event.id.as_ref() {
                                 "open" => {
                                     if let Some(w) = app.get_webview_window("main") {
                                         let _ = w.show();
@@ -450,6 +471,9 @@ pub fn run() {
                                     }
                                 }
                                 "quit" => {
+                                    state_for_tray.etw_running.store(false, Ordering::Relaxed);
+                                    state_for_tray.clipper_guard_active.store(false, Ordering::Relaxed);
+                                    state_for_tray.vss_guard_active.store(false, Ordering::Relaxed);
                                     stop_etw_monitor();
                                     app.exit(0);
                                 }
@@ -560,6 +584,10 @@ pub fn run() {
             block_process_wfp,
             list_live_connections,
             list_logs,
+            list_allowlist,
+            add_allowlist_entry,
+            remove_allowlist_entry,
+            export_logs,
             run_yara_scan,
             quarantine_scanned_file,
             run_protection_self_test,

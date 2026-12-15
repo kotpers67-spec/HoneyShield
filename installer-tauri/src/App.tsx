@@ -7,6 +7,7 @@ import {
   Minus,
   X,
   Folder,
+  FolderOpen,
   Download,
   Play,
   Sun,
@@ -107,6 +108,17 @@ export function App() {
     const target = e.target as HTMLElement;
     if (target.closest('button, input, [data-no-drag]')) return;
     appWindow.startDragging().catch(() => {});
+  };
+
+  const handleBrowseDir = async () => {
+    try {
+      const selected = await invoke<string | null>('browse_install_dir');
+      if (selected) {
+        setInstallDir(selected);
+      }
+    } catch {
+      // ignore dialog cancel/error
+    }
   };
 
   const startInstall = async () => {
@@ -352,12 +364,22 @@ export function App() {
                     <Folder className="w-3.5 h-3.5 text-[var(--accent)]" />
                     Папка установки
                   </label>
-                  <input
-                    type="text"
-                    value={installDir}
-                    onChange={(e) => setInstallDir(e.target.value)}
-                    className="w-full px-3 py-2 cs-well text-xs font-mono-num text-[var(--fg-primary)]"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={installDir}
+                      onChange={(e) => setInstallDir(e.target.value)}
+                      className="flex-1 min-w-0 px-3 py-2 cs-well text-xs font-mono-num text-[var(--fg-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleBrowseDir}
+                      className="cs-btn px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-medium)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-1.5 shrink-0 cursor-pointer hover:border-[var(--accent-border)]"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      Обзор...
+                    </button>
+                  </div>
                 </div>
 
                 <div className="cs-card p-4 space-y-2.5 text-xs">
@@ -446,7 +468,7 @@ export function App() {
                 <h2 className="text-xl font-bold text-[var(--fg-primary)]">
                   {uninstallMode ? 'Удаление завершено' : 'HoneyShield установлен!'}
                 </h2>
-                <p className="text-xs text-[var(--fg-secondary)] mt-1">
+                <p className="text-xs text-[var(--fg-secondary)] mt-1 break-all">
                   {uninstallMode ? 'Приложение удалено с компьютера.' : `Установлено в ${installDir}`}
                 </p>
               </div>

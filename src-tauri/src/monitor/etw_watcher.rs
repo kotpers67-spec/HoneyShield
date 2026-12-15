@@ -45,14 +45,28 @@ fn build_device_drive_map() -> HashMap<String, String> {
     map
 }
 
+pub fn canonicalize_path_for_match(path: &str) -> String {
+    let replaced = path.replace('/', "\\").to_lowercase();
+    replaced
+        .strip_prefix("\\\\?\\")
+        .unwrap_or(&replaced)
+        .to_string()
+}
+
 fn normalize_nt_path(nt_path: &str, device_map: &HashMap<String, String>) -> String {
-    let lower = nt_path.to_lowercase();
+    let canon = canonicalize_path_for_match(nt_path);
     for (dev, drive) in device_map {
-        if lower.starts_with(dev) {
-            return format!("{}{}", drive, &lower[dev.len()..]);
+        if canon.starts_with(dev) {
+            return canonicalize_path_for_match(&format!("{}{}", drive, &canon[dev.len()..]));
         }
     }
-    lower
+    canon
+}
+
+fn path_matches_decoy(norm_path: &str, decoy: &str) -> bool {
+    let p = canonicalize_path_for_match(norm_path);
+    let d = canonicalize_path_for_match(decoy);
+    !d.is_empty() && (p == d || p.starts_with(&d))
 }
 
 fn extract_utf16_device_path(user_data: &[u8]) -> Option<String> {
@@ -106,7 +120,7 @@ unsafe extern "system" fn event_record_callback(event: *mut EVENT_RECORD) {
         let norm_path = normalize_nt_path(&nt_path, &ctx.device_map);
         if let Ok(decoys) = ctx.decoy_paths_lower.read() {
             for decoy in decoys.iter() {
-                if norm_path == *decoy || norm_path.starts_with(decoy) {
+                if path_matches_decoy(&norm_path, decoy) {
                     (ctx.on_hit)(pid, decoy.clone());
                     break;
                 }
@@ -244,5 +258,33 @@ pub fn stop_etw_monitor() {
             props_ptr,
             EVENT_TRACE_CONTROL_STOP,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{canonicalize_path_for_match, normalize_nt_path, path_matches_decoy};
+    use std::collections::HashMap;
+
+    #[test]
+    fn canonicalizes_slashes_and_extended_prefix() {
+        assert_eq!(
+            canonicalize_path_for_match(r"\\?\C:/Users/Test/Decoy_Seed.txt"),
+            r"c:\users\test\decoy_seed.txt"
+        );
+        assert_eq!(
+            canonicalize_path_for_match("C:/Temp/honey/file.txt"),
+            r"c:\temp\honey\file.txt"
+        );
+    }
+
+    #[test]
+    fn matches_decoy_across_prefixes_and_slashes() {
+        let mut map = HashMap::new();
+        map.insert(r"\device\harddiskvolume3".to_string(), "C:".to_string());
+        let norm = normalize_nt_path(r"\Device\HarddiskVolume3/Users/Test/seed.txt", &map);
+        assert_eq!(norm, r"c:\users\test\seed.txt");
+        assert!(path_matches_decoy(&norm, r"\\?\C:/Users/Test/seed.txt"));
+        assert!(!path_matches_decoy(&norm, r"c:\users\other\seed.txt"));
     }
 }

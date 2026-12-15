@@ -1,14 +1,18 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
-import { Minus, Square, Copy, X, ShieldCheck, ShieldAlert } from 'lucide-react';
-import type { ProtectionStatus } from '../types';
+import { Minus, Square, Copy, X, ShieldCheck, ShieldAlert, Search } from 'lucide-react';
+import type { ProtectionStatus, UiPreferences } from '../types';
+import { ThemePopover } from './ThemePopover';
 
 interface Props {
   title: string;
   status: ProtectionStatus | null;
+  prefs: UiPreferences;
+  onUpdatePrefs: (patch: Partial<UiPreferences>) => void;
+  onOpenPalette: () => void;
 }
 
-export function WindowTitleBar({ title, status }: Props) {
+export function WindowTitleBar({ title, status, prefs, onUpdatePrefs, onOpenPalette }: Props) {
   const [isMaximized, setIsMaximized] = useState(false);
   const appWindow = getCurrentWindow();
 
@@ -71,8 +75,23 @@ export function WindowTitleBar({ title, status }: Props) {
         )}
       </div>
 
-      {/* Top-Right Window Controls */}
+      {/* Center Ctrl+K Command Palette Trigger */}
+      <button
+        type="button"
+        data-no-drag
+        onClick={onOpenPalette}
+        className="hidden sm:flex items-center gap-2 h-7 px-3 rounded-lg tactile-well text-xs text-[var(--fg-muted)] hover:text-[var(--fg-primary)] transition-colors cursor-pointer"
+      >
+        <Search className="w-3.5 h-3.5 text-[var(--accent)]" />
+        <span>Поиск команд...</span>
+        <kbd className="px-1.5 py-0.5 text-[10px] font-mono-num rounded bg-[var(--bg-raised)] border border-[var(--hairline)] text-[var(--fg-secondary)]">
+          Ctrl+K
+        </kbd>
+      </button>
+
+      {/* Top-Right ThemePopover + Window Controls */}
       <div className="flex items-center gap-1.5" data-no-drag>
+        <ThemePopover prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
         <button
           type="button"
           aria-label="Свернуть"

@@ -18,15 +18,18 @@ import {
   Activity,
   FolderSearch,
   CheckCircle2,
-  AlertTriangle,
   Network,
   ClipboardCheck,
   Zap,
+  Shield,
 } from 'lucide-react';
 import { WindowTitleBar } from './components/WindowTitleBar';
 import { TactileToggle } from './components/TactileToggle';
 import { ThreatAlertModal } from './components/ThreatAlertModal';
 import { StylePickerGrid } from './components/StylePickerGrid';
+import { CommandPalette } from './components/CommandPalette';
+import { ToastContainer } from './components/ToastContainer';
+import { getContrastText } from './utils/contrast';
 import type {
   ActivityLogEntry,
   AnimDensity,
@@ -37,8 +40,11 @@ import type {
   ProtectionStatus,
   QuarantineItem,
   ScanResult,
+  TabId,
   ThemeMode,
   ThreatAlertEvent,
+  ToastItem,
+  ToastType,
   UiPreferences,
   UiStyle,
   WfpBlockEntry,
@@ -71,18 +77,20 @@ const ACCENT_PRESETS = [
   { name: 'Фиалка', value: '#8b5cf6' },
 ];
 
-type TabId = 'dashboard' | 'decoys' | 'quarantine' | 'network' | 'scanner' | 'settings';
-
 export function App() {
   const [tab, setTab] = useState<TabId>('dashboard');
   const [status, setStatus] = useState<ProtectionStatus | null>(null);
   const [decoys, setDecoys] = useState<DecoyEntry[]>([]);
   const [quarantine, setQuarantine] = useState<QuarantineItem[]>([]);
   const [wfpBlocks, setWfpBlocks] = useState<WfpBlockEntry[]>([]);
+  const [allowlist, setAllowlist] = useState<string[]>([]);
+  const [newAllowlistPath, setNewAllowlistPath] = useState('');
   const [liveConns, setLiveConns] = useState<LiveTcpConnection[]>([]);
   const [netFilter, setNetFilter] = useState('');
+  const [netAutoRefresh, setNetAutoRefresh] = useState(false);
   const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
   const [activeAlert, setActiveAlert] = useState<ThreatAlertEvent | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [customDecoyPath, setCustomDecoyPath] = useState('');
   const [customDecoyName, setCustomDecoyName] = useState('');
@@ -90,7 +98,20 @@ export function App() {
   const [scanTarget, setScanTarget] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const addToast = useCallback(
+    (message: string, type: ToastType = 'info') => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
+      setTimeout(() => dismissToast(id), 4500);
+    },
+    [dismissToast],
+  );
 
   const [prefs, setPrefs] = useState<UiPreferences>(() => {
     try {
@@ -117,32 +138,49 @@ export function App() {
     document.documentElement.style.setProperty('--lg-blur', `${prefs.blurPx}px`);
   }, [prefs]);
 
+  const updatePrefs = useCallback((patch: Partial<UiPreferences>) => {
+    setPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const refreshAll = useCallback(async () => {
     try {
-      const [st, dc, qr, wf, lg] = await Promise.all([
+      const [st, dc, qr, wf, lg, al] = await Promise.all([
         invoke<ProtectionStatus>('get_protection_status'),
         invoke<DecoyEntry[]>('list_decoys'),
         invoke<QuarantineItem[]>('list_quarantine'),
         invoke<WfpBlockEntry[]>('list_wfp_blocks'),
         invoke<ActivityLogEntry[]>('list_logs'),
+        invoke<string[]>('list_allowlist'),
       ]);
       setStatus(st);
       setDecoys(dc);
       setQuarantine(qr);
       setWfpBlocks(wf);
       setLogs(lg);
+      setAllowlist(al);
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
-  }, []);
+  }, [addToast]);
 
   const refreshLiveNet = useCallback(async () => {
     try {
       const conns = await invoke<LiveTcpConnection[]>('list_live_connections');
       setLiveConns(conns ?? []);
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
+  }, [addToast]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   useEffect(() => {
@@ -159,41 +197,78 @@ export function App() {
   }, [refreshAll]);
 
   useEffect(() => {
-    if (tab === 'network') {
-      refreshLiveNet();
-    }
-  }, [tab, refreshLiveNet]);
+    if (tab !== 'network') return;
+    refreshLiveNet();
+    if (!netAutoRefresh) return;
+    const timer = setInterval(refreshLiveNet, 2000);
+    return () => clearInterval(timer);
+  }, [tab, netAutoRefresh, refreshLiveNet]);
 
   const handleToggleEtw = async (enable: boolean) => {
-    setErrorBanner(null);
     try {
       const st = await invoke<ProtectionStatus>('toggle_etw_monitor', { enable });
       setStatus(st);
       await refreshAll();
+      addToast(enable ? 'ETW-монитор приманок включён' : 'ETW-монитор приманок остановлен', 'info');
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
   const handleToggleClipper = async (enable: boolean) => {
-    const st = await invoke<ProtectionStatus>('toggle_clipper_guard', { enable });
-    setStatus(st);
+    try {
+      const st = await invoke<ProtectionStatus>('toggle_clipper_guard', { enable });
+      setStatus(st);
+    } catch (e) {
+      addToast(String(e), 'error');
+    }
   };
 
   const handleToggleVss = async (enable: boolean) => {
-    const st = await invoke<ProtectionStatus>('toggle_vss_guard', { enable });
-    setStatus(st);
+    try {
+      const st = await invoke<ProtectionStatus>('toggle_vss_guard', { enable });
+      setStatus(st);
+    } catch (e) {
+      addToast(String(e), 'error');
+    }
   };
 
   const handleToggleTrustSigned = async (trust: boolean) => {
-    const st = await invoke<ProtectionStatus>('set_trust_signed', { trust });
-    setStatus(st);
+    try {
+      const st = await invoke<ProtectionStatus>('set_trust_signed', { trust });
+      setStatus(st);
+    } catch (e) {
+      addToast(String(e), 'error');
+    }
+  };
+
+  const handleAddAllowlist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newAllowlistPath.trim();
+    if (!trimmed) return;
+    try {
+      const updated = await invoke<string[]>('add_allowlist_entry', { path: trimmed });
+      setAllowlist(updated);
+      setNewAllowlistPath('');
+      addToast('Путь добавлен в белый список', 'success');
+    } catch (err) {
+      addToast(String(err), 'error');
+    }
+  };
+
+  const handleRemoveAllowlist = async (path: string) => {
+    try {
+      const updated = await invoke<string[]>('remove_allowlist_entry', { path });
+      setAllowlist(updated);
+      addToast('Удалено из белого списка', 'info');
+    } catch (err) {
+      addToast(String(err), 'error');
+    }
   };
 
   const handleAddDecoy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customDecoyPath.trim()) return;
-    setErrorBanner(null);
     try {
       await invoke('add_custom_decoy', {
         path: customDecoyPath.trim(),
@@ -202,8 +277,9 @@ export function App() {
       setCustomDecoyPath('');
       setCustomDecoyName('');
       await refreshAll();
+      addToast('Приманка создана', 'success');
     } catch (err) {
-      setErrorBanner(String(err));
+      addToast(String(err), 'error');
     }
   };
 
@@ -212,8 +288,9 @@ export function App() {
       await invoke('delete_quarantine_item', { id });
       if (activeAlert?.quarantine_item.id === id) setActiveAlert(null);
       await refreshAll();
+      addToast('Объект удалён из карантина', 'info');
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
@@ -222,8 +299,9 @@ export function App() {
       await invoke('restore_quarantine_item', { id, addToAllowlist: true });
       if (activeAlert?.quarantine_item.id === id) setActiveAlert(null);
       await refreshAll();
+      addToast('Файл восстановлен и добавлен в белый список', 'success');
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
@@ -231,44 +309,49 @@ export function App() {
     try {
       await invoke('unblock_wfp', { id });
       await refreshAll();
+      addToast('Сеть для процесса разблокирована', 'info');
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
   const handleBlockLiveProcess = async (exePath: string) => {
     if (!exePath) return;
-    setErrorBanner(null);
     try {
       await invoke('block_process_wfp', { exePath, reason: null });
       await refreshAll();
+      addToast('Сетевой доступ заблокирован через WFP', 'warning');
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
   const handleRunSelfTest = async () => {
-    setErrorBanner(null);
     try {
       const alert = await invoke<ThreatAlertEvent>('run_protection_self_test');
       if (alert) setActiveAlert(alert);
       await refreshAll();
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
   const handleRunScan = async (customPath?: string) => {
     setScanning(true);
-    setErrorBanner(null);
     try {
       const res = await invoke<ScanResult>('run_yara_scan', {
         customPath: customPath ?? (scanTarget.trim() || null),
       });
       setScanResult(res);
       await refreshAll();
+      addToast(
+        res.threats_found > 0
+          ? `Найдено угроз: ${res.threats_found}`
+          : `Проверка завершена (${res.scanned_files} файлов)`,
+        res.threats_found > 0 ? 'warning' : 'success',
+      );
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     } finally {
       setScanning(false);
     }
@@ -286,8 +369,9 @@ export function App() {
           : null,
       );
       await refreshAll();
+      addToast('Файл помещён в карантин', 'success');
     } catch (e) {
-      setErrorBanner(String(e));
+      addToast(String(e), 'error');
     }
   };
 
@@ -345,13 +429,27 @@ export function App() {
     );
   });
 
+  const accentText = getContrastText(prefs.accent);
+  const activeModules = [
+    status?.etw_active,
+    status?.wfp_active,
+    status?.clipper_guard_active,
+    status?.vss_guard_active,
+  ].filter(Boolean).length;
+
   return (
     <div
       className={`flex flex-col h-screen w-screen overflow-hidden ${
         prefs.animDensity === 'off' ? 'anim-off' : ''
       }`}
     >
-      <WindowTitleBar title="HoneyShield — Антивирус-ловушка" status={status} />
+      <WindowTitleBar
+        title="HoneyShield — Антивирус-ловушка"
+        status={status}
+        prefs={prefs}
+        onUpdatePrefs={updatePrefs}
+        onOpenPalette={() => setPaletteOpen(true)}
+      />
 
       <div
         className="workspace"
@@ -382,22 +480,6 @@ export function App() {
         </nav>
 
         <main className="app-main space-y-6">
-          {errorBanner && (
-            <div className="rounded-xl p-3.5 tactile-card border border-[var(--accent-danger)]/50 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-[var(--accent-danger)]">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{errorBanner}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setErrorBanner(null)}
-                className="text-xs text-[var(--fg-muted)] hover:text-[var(--fg-primary)]"
-              >
-                Скрыть
-              </button>
-            </div>
-          )}
-
           {status && !status.is_admin && (
             <div className="rounded-xl p-3.5 tactile-card border border-[var(--accent-warm)]/50 flex items-center gap-3 text-xs text-[var(--accent-warm)]">
               <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -409,26 +491,121 @@ export function App() {
 
           {tab === 'dashboard' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-[var(--fg-primary)]">
-                    Центр защиты
-                  </h1>
-                  <p className="text-sm text-[var(--fg-secondary)]">
-                    ETW-приманки, WFP-фаервол, Crypto-Clipper Guard, VSS Guard и YARA-X
-                  </p>
+              {/* Hero Protection Center Card */}
+              <section className="rounded-2xl tactile-card p-5 sm:p-6 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className="w-12 h-12 rounded-2xl tactile-well flex items-center justify-center shrink-0"
+                      style={{
+                        borderColor: status?.etw_active
+                          ? 'color-mix(in srgb, var(--accent) 45%, var(--hairline))'
+                          : 'color-mix(in srgb, var(--accent-warm) 45%, var(--hairline))',
+                      }}
+                    >
+                      {status?.etw_active ? (
+                        <ShieldCheck className="w-6 h-6 text-[var(--accent)]" />
+                      ) : (
+                        <ShieldAlert className="w-6 h-6 text-[var(--accent-warm)]" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--fg-primary)]">
+                          Центр защиты
+                        </h1>
+                        <span
+                          className="text-[11px] font-mono-num px-2.5 py-0.5 rounded-full tactile-well"
+                          style={{
+                            color: status?.etw_active ? 'var(--accent)' : 'var(--accent-warm)',
+                          }}
+                        >
+                          {status?.etw_active
+                            ? `Активно ${activeModules}/4 модулей`
+                            : 'ETW приостановлен'}
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--fg-secondary)] truncate">
+                        ETW-приманки, WFP-фаервол, Crypto-Clipper Guard, VSS Guard и YARA-X
+                      </p>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl tactile-card">
-                  <span className="text-xs font-medium text-[var(--fg-secondary)]">
-                    ETW-монитор приманок
-                  </span>
-                  <TactileToggle
-                    checked={Boolean(status?.etw_active)}
-                    onChange={handleToggleEtw}
-                    label="Включить ETW-монитор"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
+                        ETW Монитор
+                      </div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                        {status?.etw_active ? 'Перехват приманок' : 'Отключён'}
+                      </div>
+                    </div>
+                    <TactileToggle
+                      checked={Boolean(status?.etw_active)}
+                      onChange={handleToggleEtw}
+                      label="Переключить ETW-монитор"
+                    />
+                  </div>
+
+                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
+                        WFP Фаервол
+                      </div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                        {status?.wfp_active ? 'Ядро активно' : 'Нужны права Админа'}
+                      </div>
+                    </div>
+                    <TactileToggle
+                      checked={Boolean(status?.wfp_active)}
+                      onChange={() =>
+                        addToast(
+                          status?.is_admin
+                            ? 'WFP-фаервол управляется ядром и активен в режиме администратора'
+                            : 'Для работы WFP перезапустите HoneyShield от имени администратора',
+                          'info',
+                        )
+                      }
+                      disabled
+                      label="Статус WFP-фаервола"
+                    />
+                  </div>
+
+                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
+                        Clipper Guard
+                      </div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                        {status?.clipper_guard_active ? 'Буфер защищён' : 'Отключён'}
+                      </div>
+                    </div>
+                    <TactileToggle
+                      checked={Boolean(status?.clipper_guard_active)}
+                      onChange={handleToggleClipper}
+                      label="Переключить Clipper Guard"
+                    />
+                  </div>
+
+                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
+                        VSS Guard
+                      </div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                        {status?.vss_guard_active ? 'Защита теневых копий' : 'Отключён'}
+                      </div>
+                    </div>
+                    <TactileToggle
+                      checked={Boolean(status?.vss_guard_active)}
+                      onChange={handleToggleVss}
+                      label="Переключить VSS Guard"
+                    />
+                  </div>
                 </div>
-              </div>
+              </section>
 
               {prefs.widgetOrder
                 .filter((w) => !prefs.hiddenWidgets.includes(w))
@@ -504,7 +681,8 @@ export function App() {
                               setTab('scanner');
                               handleRunScan();
                             }}
-                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer"
+                            style={{ color: accentText }}
+                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent)] text-xs font-bold flex items-center gap-2 cursor-pointer"
                           >
                             <Search className="w-4 h-4" />
                             Быстрая проверка YARA-X
@@ -625,7 +803,8 @@ export function App() {
                 </div>
                 <button
                   type="submit"
-                  className="keycap-btn px-4 py-2 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+                  style={{ color: accentText }}
+                  className="keycap-btn px-4 py-2 rounded-xl bg-[var(--accent)] text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   Создать приманку
@@ -791,14 +970,24 @@ export function App() {
                     Активные подключения программ в реальном времени с блокировкой в WFP за 1 клик
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={refreshLiveNet}
-                  className="keycap-btn px-4 py-2 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4 text-[var(--accent)]" />
-                  Обновить список
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl tactile-card">
+                    <span className="text-xs text-[var(--fg-secondary)]">Авто (2с)</span>
+                    <TactileToggle
+                      checked={netAutoRefresh}
+                      onChange={setNetAutoRefresh}
+                      label="Автообновление сети каждые 2 секунды"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={refreshLiveNet}
+                    className="keycap-btn px-4 py-2 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 text-[var(--accent)]" />
+                    Обновить список
+                  </button>
+                </div>
               </div>
 
               <div className="rounded-2xl tactile-card p-4 space-y-3">
@@ -877,7 +1066,8 @@ export function App() {
                     type="button"
                     disabled={scanning}
                     onClick={() => handleRunScan()}
-                    className="keycap-btn px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                    style={{ color: accentText }}
+                    className="keycap-btn px-5 py-2.5 rounded-xl bg-[var(--accent)] text-xs font-bold flex items-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     <FolderSearch className="w-4 h-4" />
                     {scanning ? 'Сканирование...' : 'Запустить проверку'}
@@ -987,9 +1177,10 @@ export function App() {
                           key={mode.id}
                           type="button"
                           onClick={() => setPrefs((p) => ({ ...p, theme: mode.id }))}
+                          style={prefs.theme === mode.id ? { color: accentText } : undefined}
                           className={`keycap-btn px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${
                             prefs.theme === mode.id
-                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              ? 'bg-[var(--accent)] font-bold'
                               : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
                           }`}
                         >
@@ -1056,9 +1247,10 @@ export function App() {
                           key={pos}
                           type="button"
                           onClick={() => setPrefs((p) => ({ ...p, navPos: pos }))}
+                          style={prefs.navPos === pos ? { color: accentText } : undefined}
                           className={`keycap-btn px-3 py-1.5 rounded-xl text-xs cursor-pointer ${
                             prefs.navPos === pos
-                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              ? 'bg-[var(--accent)] font-bold'
                               : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
                           }`}
                         >
@@ -1082,9 +1274,10 @@ export function App() {
                           key={m}
                           type="button"
                           onClick={() => setPrefs((p) => ({ ...p, navMode: m }))}
+                          style={prefs.navMode === m ? { color: accentText } : undefined}
                           className={`keycap-btn px-3 py-1.5 rounded-xl text-xs cursor-pointer ${
                             prefs.navMode === m
-                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              ? 'bg-[var(--accent)] font-bold'
                               : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
                           }`}
                         >
@@ -1102,9 +1295,10 @@ export function App() {
                           key={d}
                           type="button"
                           onClick={() => setPrefs((p) => ({ ...p, animDensity: d }))}
+                          style={prefs.animDensity === d ? { color: accentText } : undefined}
                           className={`keycap-btn px-3 py-1.5 rounded-xl text-xs cursor-pointer ${
                             prefs.animDensity === d
-                              ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
+                              ? 'bg-[var(--accent)] font-bold'
                               : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
                           }`}
                         >
@@ -1183,6 +1377,69 @@ export function App() {
                   </div>
                 </section>
               </div>
+
+              {/* Allowlist Manager */}
+              <section className="rounded-2xl tactile-card p-5 space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[var(--fg-primary)] flex items-center gap-2">
+                      <Shield className="w-4 h-4 text-[var(--accent)]" />
+                      Белый список (Allowlist)
+                    </h2>
+                    <p className="text-xs text-[var(--fg-muted)]">
+                      Процессы и пути, которым разрешён доступ без срабатывания ловушек
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono-num px-2.5 py-1 rounded-full tactile-well text-[var(--fg-secondary)]">
+                    {allowlist.length}
+                  </span>
+                </div>
+
+                <form onSubmit={handleAddAllowlist} className="flex flex-wrap gap-2.5">
+                  <input
+                    type="text"
+                    value={newAllowlistPath}
+                    onChange={(e) => setNewAllowlistPath(e.target.value)}
+                    placeholder="Путь к .exe или папке, например C:\Program Files\MyApp\app.exe"
+                    className="flex-1 min-w-[240px] px-3.5 py-2 rounded-xl tactile-well text-xs text-[var(--fg-primary)] placeholder:text-[var(--fg-muted)]"
+                  />
+                  <button
+                    type="submit"
+                    style={{ color: accentText }}
+                    className="keycap-btn px-4 py-2 rounded-xl bg-[var(--accent)] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Добавить
+                  </button>
+                </form>
+
+                {allowlist.length === 0 ? (
+                  <div className="rounded-xl tactile-well p-4 text-xs text-[var(--fg-muted)] text-center">
+                    Белый список пуст.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {allowlist.map((entry) => (
+                      <div
+                        key={entry}
+                        className="rounded-xl tactile-well px-3.5 py-2.5 flex items-center justify-between gap-3"
+                      >
+                        <span className="text-xs font-mono-num text-[var(--fg-primary)] truncate">
+                          {entry}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Удалить ${entry}`}
+                          onClick={() => handleRemoveAllowlist(entry)}
+                          className="p-1.5 rounded-lg bg-[var(--bg-raised)] text-[var(--fg-muted)] hover:text-[var(--accent-danger)] cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           )}
         </main>
@@ -1194,6 +1451,21 @@ export function App() {
         onKeep={() => setActiveAlert(null)}
         onRestore={handleRestoreQuarantine}
       />
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={setTab}
+        onRunScan={() => {
+          setTab('scanner');
+          handleRunScan();
+        }}
+        onRunSelfTest={handleRunSelfTest}
+        onSelectTheme={(theme) => updatePrefs({ theme })}
+        onSelectStyle={(uiStyle) => updatePrefs({ uiStyle })}
+      />
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
 }

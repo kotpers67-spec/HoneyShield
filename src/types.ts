@@ -103,6 +103,16 @@ export type ThemeMode = 'dark' | 'light' | 'classic' | 'oled' | 'system';
 export type AnimDensity = 'off' | 'minimal' | 'full';
 export type WidgetId = 'status_cards' | 'quick_actions' | 'activity_log';
 
+export type TabId = 'dashboard' | 'decoys' | 'quarantine' | 'network' | 'scanner' | 'settings';
+
+export type ToastType = 'info' | 'success' | 'warning' | 'error';
+
+export interface ToastItem {
+  id: string;
+  type: ToastType;
+  message: string;
+}
+
 export interface UiPreferences {
   uiStyle: UiStyle;
   theme: ThemeMode;

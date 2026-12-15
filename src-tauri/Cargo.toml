@@ -56,3 +56,6 @@ features = [
     "Win32_UI_Shell",
     "Win32_System_LibraryLoader",
 ]
+
+[patch.crates-io]
+webview2-com-sys = { path = "../vendor/webview2-com-sys" }
