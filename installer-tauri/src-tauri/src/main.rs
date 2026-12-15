@@ -13,6 +13,7 @@ use windows::Win32::System::Registry::{
 };
 
 static APP_PAYLOAD: &[u8] = include_bytes!(env!("HS_BIN_PATH"));
+static WV2_LOADER_DLL: &[u8] = include_bytes!("I:/tmp/hs-target/release/WebView2Loader.dll");
 static WV2_SETUP: &[u8] = include_bytes!("G:/tmp/wv2/MicrosoftEdgeWebview2Setup.exe");
 
 #[derive(Clone, Serialize)]
@@ -84,9 +85,11 @@ async fn run_install(
         let dir = PathBuf::from(&install_dir);
         fs::create_dir_all(&dir).map_err(|e| format!("Ошибка создания папки: {e}"))?;
 
-        emit_prog(40, "Копирование HoneyShield.exe (ETW + WFP + YARA-X)...", "[write] HoneyShield.exe (52.1 MB)");
+        emit_prog(40, "Копирование HoneyShield.exe и WebView2Loader.dll...", "[write] HoneyShield.exe + WebView2Loader.dll");
         let exe_path = dir.join("HoneyShield.exe");
         fs::write(&exe_path, APP_PAYLOAD).map_err(|e| format!("Ошибка записи HoneyShield.exe: {e}"))?;
+        let dll_path = dir.join("WebView2Loader.dll");
+        fs::write(&dll_path, WV2_LOADER_DLL).map_err(|e| format!("Ошибка записи WebView2Loader.dll: {e}"))?;
 
         let uninst_path = dir.join("uninstall.exe");
         if let Ok(cur_exe) = std::env::current_exe() {
@@ -219,6 +222,7 @@ async fn run_uninstall(app: AppHandle) -> Result<(), String> {
         }
 
         let _ = fs::remove_file(dir.join("HoneyShield.exe"));
+        let _ = fs::remove_file(dir.join("WebView2Loader.dll"));
         let _ = fs::remove_file(dir.join("MicrosoftEdgeWebview2Setup.exe"));
         let _ = app.emit(
             "install-progress",

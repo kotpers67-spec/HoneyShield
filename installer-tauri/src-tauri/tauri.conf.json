@@ -13,10 +13,10 @@
     "windows": [
       {
         "title": "Установка HoneyShield",
-        "width": 660,
-        "height": 480,
-        "minWidth": 620,
-        "minHeight": 450,
+        "width": 860,
+        "height": 560,
+        "minWidth": 820,
+        "minHeight": 520,
         "resizable": false,
         "decorations": false,
         "transparent": false,

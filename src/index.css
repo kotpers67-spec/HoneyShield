@@ -54,6 +54,38 @@
   --glass-border: rgba(15, 23, 42, 0.1);
 }
 
+[data-theme="classic"] {
+  color-scheme: dark;
+  --bg-base: #0f172a;
+  --bg-raised: #1e293b;
+  --bg-recessed: #0b1120;
+  --fg-primary: #f8fafc;
+  --fg-secondary: rgba(248, 250, 252, 0.76);
+  --fg-muted: rgba(248, 250, 252, 0.52);
+  --hairline: rgba(148, 163, 184, 0.16);
+  --rim-top: rgba(255, 255, 255, 0.08);
+  --shadow-dark: rgba(2, 6, 23, 0.6);
+  --shadow-light: rgba(255, 255, 255, 0.04);
+  --glass-bg: rgba(30, 41, 59, 0.72);
+  --glass-border: rgba(148, 163, 184, 0.2);
+}
+
+[data-theme="oled"] {
+  color-scheme: dark;
+  --bg-base: #000000;
+  --bg-raised: #09090b;
+  --bg-recessed: #121215;
+  --fg-primary: #ffffff;
+  --fg-secondary: rgba(255, 255, 255, 0.75);
+  --fg-muted: rgba(255, 255, 255, 0.5);
+  --hairline: rgba(255, 255, 255, 0.11);
+  --rim-top: rgba(255, 255, 255, 0.06);
+  --shadow-dark: rgba(0, 0, 0, 0.8);
+  --shadow-light: rgba(255, 255, 255, 0.03);
+  --glass-bg: rgba(9, 9, 11, 0.75);
+  --glass-border: rgba(255, 255, 255, 0.12);
+}
+
 * {
   box-sizing: border-box;
   scrollbar-width: none;
@@ -292,8 +324,39 @@ p {
   border-top: 1px solid var(--hairline);
 }
 
-.workspace[data-nav-mode="docked"] .app-nav {
+.workspace[data-nav-mode="docked"] .app-nav,
+.workspace[data-nav-mode="bento"] .app-nav {
   grid-area: nav;
+}
+
+/* Bento Rail Mode (56px-64px compact rail like CraftSphere) */
+.workspace[data-nav-mode="bento"][data-nav-pos="left"] {
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "nav main";
+}
+.workspace[data-nav-mode="bento"][data-nav-pos="right"] {
+  grid-template-columns: minmax(0, 1fr) 64px;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main nav";
+}
+.workspace[data-nav-mode="bento"][data-nav-pos="top"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "nav" "main";
+}
+.workspace[data-nav-mode="bento"][data-nav-pos="bottom"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "main" "nav";
+}
+.workspace[data-nav-mode="bento"] .nav-label,
+.workspace[data-nav-mode="bento"] .nav-badge {
+  display: none;
+}
+.workspace[data-nav-mode="bento"] .nav-item {
+  justify-content: center;
+  padding: 10px;
 }
 
 /* Floating Mode */

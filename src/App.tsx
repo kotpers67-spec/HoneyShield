@@ -371,9 +371,9 @@ export function App() {
               className={`nav-item ${tab === item.id ? 'is-active' : ''}`}
             >
               {item.icon}
-              <span className="truncate">{item.label}</span>
+              <span className="nav-label truncate">{item.label}</span>
               {typeof item.badge === 'number' && item.badge > 0 && (
-                <span className="ml-auto px-2 py-0.5 text-[11px] font-mono-num rounded-full tactile-well text-[var(--accent)]">
+                <span className="nav-badge ml-auto px-2 py-0.5 text-[11px] font-mono-num rounded-full tactile-well text-[var(--accent)]">
                   {item.badge}
                 </span>
               )}
@@ -972,20 +972,28 @@ export function App() {
                   />
 
                   <div className="space-y-2 pt-2">
-                    <span className="text-xs text-[var(--fg-muted)]">Режим темы</span>
+                    <span className="text-xs text-[var(--fg-muted)]">Тема оформления (CraftSphere Palette)</span>
                     <div className="flex flex-wrap gap-2">
-                      {(['dark', 'light', 'system'] as ThemeMode[]).map((mode) => (
+                      {(
+                        [
+                          { id: 'dark', label: 'Obsidian' },
+                          { id: 'light', label: 'Snow' },
+                          { id: 'classic', label: 'Slate' },
+                          { id: 'oled', label: 'OLED' },
+                          { id: 'system', label: 'Система' },
+                        ] as { id: ThemeMode; label: string }[]
+                      ).map((mode) => (
                         <button
-                          key={mode}
+                          key={mode.id}
                           type="button"
-                          onClick={() => setPrefs((p) => ({ ...p, theme: mode }))}
+                          onClick={() => setPrefs((p) => ({ ...p, theme: mode.id }))}
                           className={`keycap-btn px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer ${
-                            prefs.theme === mode
+                            prefs.theme === mode.id
                               ? 'bg-[var(--accent)] text-[#0a0f0d] font-bold'
                               : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
                           }`}
                         >
-                          {mode === 'dark' ? 'Тёмная' : mode === 'light' ? 'Светлая' : 'Системная'}
+                          {mode.label}
                         </button>
                       ))}
                     </div>
@@ -1067,9 +1075,9 @@ export function App() {
                   </div>
 
                   <div className="space-y-2">
-                    <span className="text-xs text-[var(--fg-muted)]">Стиль панели</span>
+                    <span className="text-xs text-[var(--fg-muted)]">Стиль панели (Макет)</span>
                     <div className="flex flex-wrap gap-2">
-                      {(['docked', 'floating'] as NavMode[]).map((m) => (
+                      {(['docked', 'bento', 'floating'] as NavMode[]).map((m) => (
                         <button
                           key={m}
                           type="button"
@@ -1080,7 +1088,7 @@ export function App() {
                               : 'bg-[var(--bg-raised)] text-[var(--fg-secondary)]'
                           }`}
                         >
-                          {m === 'docked' ? 'Встроенная' : 'Плавающая'}
+                          {m === 'docked' ? 'Asymmetric (224px)' : m === 'bento' ? 'Bento Rail (64px)' : 'Плавающая'}
                         </button>
                       ))}
                     </div>

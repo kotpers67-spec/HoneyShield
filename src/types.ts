@@ -98,8 +98,8 @@ export type UiStyle =
   | 'claymorphism';
 
 export type NavPos = 'left' | 'right' | 'top' | 'bottom';
-export type NavMode = 'docked' | 'floating';
-export type ThemeMode = 'dark' | 'light' | 'system';
+export type NavMode = 'docked' | 'bento' | 'floating';
+export type ThemeMode = 'dark' | 'light' | 'classic' | 'oled' | 'system';
 export type AnimDensity = 'off' | 'minimal' | 'full';
 export type WidgetId = 'status_cards' | 'quick_actions' | 'activity_log';
 
