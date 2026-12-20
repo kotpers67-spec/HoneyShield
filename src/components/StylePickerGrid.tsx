@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import type { UiStyle } from '../types';
+import { getContrastText } from '../utils/contrast';
 
 interface StyleOption {
   id: UiStyle;
@@ -16,7 +17,7 @@ const STYLE_OPTIONS: StyleOption[] = [
     name: 'Швейцарский',
     desc: 'Сетка, чёткие линии и табличные цифры',
     previewBoxStyle: {
-      borderRadius: 8,
+      borderRadius: 12,
       border: '1px solid var(--hairline)',
       background: 'var(--bg-raised)',
     },
@@ -32,15 +33,16 @@ const STYLE_OPTIONS: StyleOption[] = [
     name: 'Жидкое стекло',
     desc: 'Матовое преломление и блики',
     previewBoxStyle: {
-      borderRadius: 14,
+      borderRadius: 16,
       border: '1px solid var(--glass-border)',
-      background: 'var(--glass-bg)',
-      backdropFilter: 'blur(10px)',
+      background: 'linear-gradient(135deg, color-mix(in srgb, var(--accent) 12%, var(--glass-bg)), var(--glass-bg))',
+      backdropFilter: 'blur(12px)',
+      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.22)',
     },
     pillStyle: {
       borderRadius: 9999,
       border: '1px solid var(--glass-border)',
-      background: 'color-mix(in srgb, var(--bg-recessed) 75%, transparent)',
+      background: 'color-mix(in srgb, var(--bg-recessed) 72%, transparent)',
     },
   },
   {
@@ -48,16 +50,16 @@ const STYLE_OPTIONS: StyleOption[] = [
     name: 'Скевоморфизм',
     desc: 'Тактильные фаски и глубина',
     previewBoxStyle: {
-      borderRadius: 12,
+      borderRadius: 14,
       border: '1px solid var(--hairline)',
-      background: 'linear-gradient(180deg, color-mix(in srgb, var(--bg-raised) 94%, #fff), var(--bg-raised))',
-      boxShadow: '0 4px 12px var(--shadow-dark), inset 0 1px 0 var(--rim-top)',
+      background: 'linear-gradient(180deg, color-mix(in srgb, var(--bg-raised) 92%, #fff), var(--bg-raised))',
+      boxShadow: '0 6px 14px var(--shadow-dark), inset 0 1px 0 var(--rim-top), inset 0 -2px 0 rgba(0,0,0,0.2)',
     },
     pillStyle: {
       borderRadius: 10,
       border: '1px solid var(--hairline)',
       background: 'var(--bg-recessed)',
-      boxShadow: 'inset 0 2px 5px var(--shadow-dark)',
+      boxShadow: 'inset 0 2px 6px var(--shadow-dark)',
     },
   },
   {
@@ -65,14 +67,14 @@ const STYLE_OPTIONS: StyleOption[] = [
     name: 'Неоморфизм',
     desc: 'Мягкий рельеф с двойными тенями',
     previewBoxStyle: {
-      borderRadius: 14,
+      borderRadius: 18,
       background: 'var(--bg-base)',
-      boxShadow: '6px 6px 14px var(--shadow-dark), -4px -4px 10px var(--shadow-light)',
+      boxShadow: '7px 7px 16px var(--shadow-dark), -5px -5px 12px var(--shadow-light)',
     },
     pillStyle: {
       borderRadius: 9999,
       background: 'var(--bg-base)',
-      boxShadow: 'inset 3px 3px 7px var(--shadow-dark), inset -2px -2px 5px var(--shadow-light)',
+      boxShadow: 'inset 3px 3px 7px var(--shadow-dark), inset -2px -2px 6px var(--shadow-light)',
     },
   },
   {
@@ -80,10 +82,10 @@ const STYLE_OPTIONS: StyleOption[] = [
     name: 'Необрутализм',
     desc: 'Жирный контур и жёсткая тень',
     previewBoxStyle: {
-      borderRadius: 8,
+      borderRadius: 10,
       border: '2px solid var(--fg-primary)',
       background: 'var(--bg-raised)',
-      boxShadow: '3px 3px 0 var(--fg-primary)',
+      boxShadow: '4px 4px 0 var(--fg-primary)',
     },
     pillStyle: {
       borderRadius: 6,
@@ -98,10 +100,10 @@ const STYLE_OPTIONS: StyleOption[] = [
     name: 'Клейморфизм',
     desc: 'Объёмная матовая пластика',
     previewBoxStyle: {
-      borderRadius: 18,
+      borderRadius: 22,
       border: '1px solid var(--hairline)',
       background: 'var(--bg-raised)',
-      boxShadow: '6px 10px 18px var(--shadow-dark), inset 0 3px 6px var(--shadow-light)',
+      boxShadow: '8px 12px 22px var(--shadow-dark), inset 0 4px 8px var(--shadow-light), inset 0 -4px 8px rgba(0,0,0,0.12)',
     },
     pillStyle: {
       borderRadius: 9999,
@@ -118,7 +120,7 @@ interface Props {
 
 export function StylePickerGrid({ value, onChange }: Props) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
       {STYLE_OPTIONS.map((opt) => {
         const active = value === opt.id;
         return (
@@ -131,19 +133,19 @@ export function StylePickerGrid({ value, onChange }: Props) {
               outline: active ? '2px solid var(--accent)' : 'none',
               outlineOffset: '2px',
             }}
-            className="p-3 text-left transition-transform active:scale-[0.98] cursor-pointer flex flex-col gap-2.5"
+            className="p-3.5 text-left transition-transform active:scale-[0.98] cursor-pointer flex flex-col gap-3"
           >
-            {/* Mini preview capsule */}
+            {/* Mini preview capsule matching reference */}
             <div
               style={opt.pillStyle}
-              className="px-2.5 py-2 flex items-center justify-between gap-2"
+              className="px-3 py-2.5 flex items-center justify-between gap-2"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <span
-                  className="w-3 h-3 shrink-0"
+                  className="w-4 h-4 shrink-0"
                   style={{
                     backgroundColor: 'var(--accent)',
-                    borderRadius: opt.isSquareDot ? '3px' : '9999px',
+                    borderRadius: opt.isSquareDot ? '4px' : '9999px',
                   }}
                 />
                 <span className="text-xs font-bold font-mono-num text-[var(--fg-primary)]">
@@ -152,15 +154,22 @@ export function StylePickerGrid({ value, onChange }: Props) {
               </div>
               {active && (
                 <span
-                  className="w-4 h-4 rounded-full flex items-center justify-center text-white shrink-0"
-                  style={{ backgroundColor: 'var(--accent)' }}
+                  className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                  style={{
+                    backgroundColor: 'var(--accent)',
+                    color: getContrastText(
+                      getComputedStyle(document.documentElement)
+                        .getPropertyValue('--accent')
+                        .trim() || '#10b981',
+                    ),
+                  }}
                 >
-                  <Check className="w-2.5 h-2.5" />
+                  <Check className="w-3 h-3" />
                 </span>
               )}
             </div>
 
-            <div className="min-w-0">
+            <div className="min-w-0 space-y-0.5">
               <div className="text-xs font-bold text-[var(--fg-primary)] truncate">
                 {opt.name}
               </div>

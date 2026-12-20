@@ -532,14 +532,24 @@ export function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
-                        ETW Монитор
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                        }}
+                      >
+                        <Bug className="w-5 h-5 text-[var(--accent)]" />
                       </div>
-                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
-                        {status?.etw_active ? 'Перехват приманок' : 'Отключён'}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
+                          ETW-монитор
+                        </div>
+                        <div className="text-xs text-[var(--fg-muted)] truncate">
+                          {status?.etw_active ? 'Перехват приманок активен' : 'Отключён'}
+                        </div>
                       </div>
                     </div>
                     <TactileToggle
@@ -549,13 +559,23 @@ export function App() {
                     />
                   </div>
 
-                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
-                        WFP Фаервол
+                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--accent-info) 16%, transparent)',
+                        }}
+                      >
+                        <WifiOff className="w-5 h-5 text-[var(--accent-info)]" />
                       </div>
-                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
-                        {status?.wfp_active ? 'Ядро активно' : 'Нужны права Админа'}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
+                          WFP-фаервол
+                        </div>
+                        <div className="text-xs text-[var(--fg-muted)] truncate">
+                          {status?.wfp_active ? 'Ядро фильтрации активно' : 'Нужны права администратора'}
+                        </div>
                       </div>
                     </div>
                     <TactileToggle
@@ -573,35 +593,55 @@ export function App() {
                     />
                   </div>
 
-                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
-                        Clipper Guard
+                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)',
+                        }}
+                      >
+                        <ClipboardCheck className="w-5 h-5 text-[var(--accent)]" />
                       </div>
-                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
-                        {status?.clipper_guard_active ? 'Буфер защищён' : 'Отключён'}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
+                          Защита буфера
+                        </div>
+                        <div className="text-xs text-[var(--fg-muted)] truncate">
+                          {status?.clipper_guard_active ? 'Защита криптоадресов' : 'Отключена'}
+                        </div>
                       </div>
                     </div>
                     <TactileToggle
                       checked={Boolean(status?.clipper_guard_active)}
                       onChange={handleToggleClipper}
-                      label="Переключить Clipper Guard"
+                      label="Переключить защиту буфера"
                     />
                   </div>
 
-                  <div className="rounded-xl tactile-well p-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">
-                        VSS Guard
+                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--accent-warm) 16%, transparent)',
+                        }}
+                      >
+                        <Lock className="w-5 h-5 text-[var(--accent-warm)]" />
                       </div>
-                      <div className="text-[11px] text-[var(--fg-muted)] truncate">
-                        {status?.vss_guard_active ? 'Защита теневых копий' : 'Отключён'}
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
+                          Защита копий (VSS)
+                        </div>
+                        <div className="text-xs text-[var(--fg-muted)] truncate">
+                          {status?.vss_guard_active ? 'Блокировка удаления копий' : 'Отключена'}
+                        </div>
                       </div>
                     </div>
                     <TactileToggle
                       checked={Boolean(status?.vss_guard_active)}
                       onChange={handleToggleVss}
-                      label="Переключить VSS Guard"
+                      label="Переключить защиту теневых копий"
                     />
                   </div>
                 </div>
@@ -823,7 +863,15 @@ export function App() {
                           {d.name}
                         </span>
                         <span className="text-[11px] px-2 py-0.5 rounded-md tactile-well text-[var(--accent)]">
-                          {d.category}
+                          {d.category === 'Browser'
+                            ? 'Браузер'
+                            : d.category === 'CryptoWallet'
+                            ? 'Криптокошелёк'
+                            : d.category === 'DevSecrets'
+                            ? 'Секреты'
+                            : d.category === 'CredentialManager'
+                            ? 'Пароли Windows'
+                            : 'Своя'}
                         </span>
                       </div>
                       <p className="text-xs font-mono-num text-[var(--fg-muted)] truncate">{d.path}</p>
@@ -884,7 +932,11 @@ export function App() {
                             {item.process_name}
                           </span>
                           <span className="text-[11px] font-mono-num px-2 py-0.5 rounded-md tactile-well text-[var(--fg-secondary)]">
-                            {item.status}
+                            {item.status === 'Quarantined'
+                              ? 'В карантине'
+                              : item.status === 'Restored'
+                              ? 'Восстановлен'
+                              : 'Удалён'}
                           </span>
                           {item.wfp_blocked && (
                             <span className="text-[11px] px-2 py-0.5 rounded-md bg-[var(--accent-info)]/15 text-[var(--accent-info)]">
@@ -1166,9 +1218,9 @@ export function App() {
                     <div className="flex flex-wrap gap-2">
                       {(
                         [
-                          { id: 'dark', label: 'Obsidian' },
-                          { id: 'light', label: 'Snow' },
-                          { id: 'classic', label: 'Slate' },
+                          { id: 'dark', label: 'Обсидиан' },
+                          { id: 'light', label: 'Снежная' },
+                          { id: 'classic', label: 'Сланец' },
                           { id: 'oled', label: 'OLED' },
                           { id: 'system', label: 'Система' },
                         ] as { id: ThemeMode; label: string }[]

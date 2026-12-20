@@ -9,9 +9,9 @@ interface Props {
 }
 
 const THEMES: { id: ThemeMode; label: string }[] = [
-  { id: 'dark', label: 'Obsidian' },
-  { id: 'light', label: 'Snow' },
-  { id: 'classic', label: 'Slate' },
+  { id: 'dark', label: 'Обсидиан' },
+  { id: 'light', label: 'Снежная' },
+  { id: 'classic', label: 'Сланец' },
   { id: 'oled', label: 'OLED' },
   { id: 'system', label: 'Система' },
 ];
@@ -74,11 +74,18 @@ export function ThemePopover({ prefs, onUpdatePrefs }: Props) {
 
       {open && (
         <div
-          className="absolute right-0 top-10 z-50 w-72 rounded-2xl tactile-card p-3.5 space-y-3.5 shadow-2xl border border-[var(--hairline)]"
-          style={{ background: 'var(--bg-raised)' }}
+          className="absolute right-0 top-10 z-[100] w-[304px] rounded-2xl p-4 space-y-4 border border-[var(--hairline)]"
+          style={{
+            backgroundColor: 'var(--bg-raised)',
+            backdropFilter: 'none',
+            WebkitBackdropFilter: 'none',
+            boxShadow: '0 22px 48px rgba(0, 0, 0, 0.52), 0 0 0 1px var(--hairline)',
+          }}
         >
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium text-[var(--fg-muted)]">Тема</div>
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+              Тема
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {THEMES.map((t) => {
                 const active = prefs.theme === t.id;
@@ -92,7 +99,7 @@ export function ThemePopover({ prefs, onUpdatePrefs }: Props) {
                         ? { backgroundColor: prefs.accent, color: activeTextColor }
                         : undefined
                     }
-                    className={`px-2.5 py-1 rounded-lg text-[11px] cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] cursor-pointer transition-colors ${
                       active
                         ? 'font-bold'
                         : 'bg-[var(--bg-recessed)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'
@@ -105,8 +112,10 @@ export function ThemePopover({ prefs, onUpdatePrefs }: Props) {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium text-[var(--fg-muted)]">Стиль</div>
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+              Стиль
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
               {STYLES.map((s) => {
                 const active = prefs.uiStyle === s.id;
@@ -120,7 +129,7 @@ export function ThemePopover({ prefs, onUpdatePrefs }: Props) {
                         ? { backgroundColor: prefs.accent, color: activeTextColor }
                         : undefined
                     }
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] text-left truncate cursor-pointer transition-colors ${
+                    className={`px-2.5 py-2 rounded-lg text-[11px] text-left truncate cursor-pointer transition-colors ${
                       active
                         ? 'font-bold'
                         : 'bg-[var(--bg-recessed)] text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'
@@ -133,8 +142,10 @@ export function ThemePopover({ prefs, onUpdatePrefs }: Props) {
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium text-[var(--fg-muted)]">Акцент</div>
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--fg-muted)]">
+              Акцент
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               {ACCENTS.map((a) => {
                 const active = prefs.accent.toLowerCase() === a.value.toLowerCase();
@@ -164,7 +175,7 @@ export function ThemePopover({ prefs, onUpdatePrefs }: Props) {
                 aria-label="Свой цвет акцента"
                 value={prefs.accent}
                 onChange={(e) => onUpdatePrefs({ accent: e.target.value })}
-                className="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0"
+                className="w-7 h-6 rounded cursor-pointer bg-transparent border-0"
               />
             </div>
           </div>
