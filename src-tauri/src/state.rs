@@ -25,6 +25,7 @@ pub struct AppState {
     pub vss_guard_active: Arc<AtomicBool>,
     pub trust_signed: Arc<AtomicBool>,
     pub auto_quarantine: Arc<AtomicBool>,
+    pub auto_update: Arc<AtomicBool>,
     pub decoys: Arc<Mutex<Vec<DecoyEntry>>>,
     pub decoy_paths_lower: Arc<RwLock<Vec<String>>>,
     pub quarantine: Arc<Mutex<Vec<QuarantineItem>>>,
@@ -65,6 +66,9 @@ impl AppState {
             load_json(&data_dir.join("allowlist.json")).unwrap_or_default();
         let logs: Vec<ActivityLogEntry> =
             load_json(&data_dir.join("logs.json")).unwrap_or_default();
+        let auto_update_saved: bool = load_json::<serde_json::Value>(&data_dir.join("config.json"))
+            .and_then(|v| v.get("auto_update").and_then(|x| x.as_bool()))
+            .unwrap_or(true);
 
         Self {
             data_dir,
@@ -76,6 +80,7 @@ impl AppState {
             vss_guard_active: Arc::new(AtomicBool::new(true)),
             trust_signed: Arc::new(AtomicBool::new(true)),
             auto_quarantine: Arc::new(AtomicBool::new(true)),
+            auto_update: Arc::new(AtomicBool::new(auto_update_saved)),
             decoys: Arc::new(Mutex::new(decoys)),
             decoy_paths_lower: Arc::new(RwLock::new(paths_lower)),
             quarantine: Arc::new(Mutex::new(quarantine)),
@@ -144,8 +149,27 @@ impl AppState {
             wfp_blocks_count,
             trust_signed_microsoft: self.trust_signed.load(std::sync::atomic::Ordering::Relaxed),
             auto_quarantine: self.auto_quarantine.load(std::sync::atomic::Ordering::Relaxed),
+            auto_update: self.auto_update.load(Ordering::Relaxed),
             data_dir: self.data_dir.to_string_lossy().to_string(),
         }
+    }
+
+    pub fn set_auto_update(&self, enable: bool) {
+        self.auto_update.store(enable, Ordering::Relaxed);
+        let cfg_path = self.data_dir.join("config.json");
+        let mut cfg: serde_json::Value = load_json(&cfg_path).unwrap_or_else(|| serde_json::json!({}));
+        if let Some(obj) = cfg.as_object_mut() {
+            obj.insert("auto_update".to_string(), serde_json::Value::Bool(enable));
+        }
+        save_json(&cfg_path, &cfg);
+        self.push_log(
+            "info",
+            if enable {
+                "Автообновление HoneyShield включено"
+            } else {
+                "Автообновление HoneyShield выключено"
+            },
+        );
     }
 
     pub fn add_custom_decoy(&self, path: String, name: Option<String>) -> Result<DecoyEntry, String> {

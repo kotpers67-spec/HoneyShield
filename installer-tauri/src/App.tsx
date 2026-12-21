@@ -112,8 +112,15 @@ export function App() {
     }
   };
 
-  const handleLaunch = () => {
-    invoke('launch_app', { installDir: installDir.trim() }).catch(() => {});
+  const handleLaunch = async () => {
+    try {
+      setErrorText('');
+      await invoke('launch_app', { installDir: installDir.trim() });
+    } catch (err) {
+      setErrorText(String(err));
+      setStatusLabel(String(err));
+      setPhase('error');
+    }
   };
 
   const toggleTheme = () => {
@@ -172,7 +179,7 @@ export function App() {
                 HoneyShield
               </div>
               <div className="mono text-[11px] text-[var(--fg-muted)] tracking-wide truncate">
-                WINDOWS INSTALLER · v2.3.1
+                WINDOWS INSTALLER · v2.4.0
               </div>
             </div>
           </div>

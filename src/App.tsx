@@ -22,6 +22,7 @@ import {
   ClipboardCheck,
   Zap,
   Shield,
+  Download,
 } from 'lucide-react';
 import { WindowTitleBar } from './components/WindowTitleBar';
 import { TactileToggle } from './components/TactileToggle';
@@ -48,6 +49,7 @@ import type {
   ToastType,
   UiPreferences,
   UiStyle,
+  UpdateInfo,
   WfpBlockEntry,
   WidgetId,
 } from './types';
@@ -100,6 +102,9 @@ export function App() {
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -191,11 +196,16 @@ export function App() {
       setActiveAlert(event.payload);
       refreshAll();
     });
+    const unlistenUpdatePromise = listen<UpdateInfo>('update-available', (event) => {
+      setUpdateInfo(event.payload);
+      addToast(`Доступно обновление HoneyShield v${event.payload.latest_version}`, 'info');
+    });
     return () => {
       clearInterval(timer);
       unlistenPromise.then((u) => u()).catch(() => {});
+      unlistenUpdatePromise.then((u) => u()).catch(() => {});
     };
-  }, [refreshAll]);
+  }, [refreshAll, addToast]);
 
   useEffect(() => {
     if (tab !== 'network') return;
@@ -240,6 +250,48 @@ export function App() {
       setStatus(st);
     } catch (e) {
       addToast(String(e), 'error');
+    }
+  };
+
+  const handleToggleAutoUpdate = async (enable: boolean) => {
+    try {
+      const st = await invoke<ProtectionStatus>('set_auto_update', { enable });
+      setStatus(st);
+      addToast(
+        enable ? 'Автообновление включено' : 'Автообновление выключено',
+        'info',
+      );
+    } catch (e) {
+      addToast(String(e), 'error');
+    }
+  };
+
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const info = await invoke<UpdateInfo>('check_for_updates');
+      setUpdateInfo(info);
+      if (info.update_available) {
+        addToast(`Доступно обновление v${info.latest_version}`, 'info');
+      } else {
+        addToast(`Установлена последняя версия v${info.current_version}`, 'success');
+      }
+    } catch (e) {
+      addToast(String(e), 'error');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.installer_url) return;
+    setInstallingUpdate(true);
+    try {
+      addToast('Загрузка установщика обновления...', 'info');
+      await invoke('install_update', { installerUrl: updateInfo.installer_url });
+    } catch (e) {
+      addToast(String(e), 'error');
+      setInstallingUpdate(false);
     }
   };
 
@@ -491,7 +543,7 @@ export function App() {
           <div className="app-nav-footer nav-label mt-auto pt-3 border-t border-[var(--hairline)] px-2 space-y-0.5">
             <div className="text-[11px] font-medium text-[var(--fg-muted)]">Ядро защиты</div>
             <div className="text-[11px] font-mono-num text-[var(--fg-secondary)] truncate">
-              ETW + WFP • v2.2.0
+              ETW + WFP • v2.4.0
             </div>
           </div>
         </nav>
@@ -1435,6 +1487,51 @@ export function App() {
                         checked={Boolean(status?.trust_signed_microsoft)}
                         onChange={handleToggleTrustSigned}
                       />
+                    </div>
+                    <div className="pt-2.5 border-t border-[var(--hairline)] space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-[var(--fg-secondary)]">
+                            Автообновление приложения
+                          </div>
+                          <div className="text-[11px] text-[var(--fg-muted)] font-mono-num">
+                            Текущая версия: v{updateInfo?.current_version ?? '2.4.0'}
+                          </div>
+                        </div>
+                        <TactileToggle
+                          checked={status?.auto_update !== false}
+                          onChange={handleToggleAutoUpdate}
+                          label="Переключить автообновление"
+                        />
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={checkingUpdate}
+                          onClick={handleCheckUpdates}
+                          className="keycap-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-recessed)] border border-[var(--hairline)] text-[var(--fg-primary)] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+                          <span>{checkingUpdate ? 'Проверка...' : 'Проверить обновления'}</span>
+                        </button>
+
+                        {updateInfo?.update_available && updateInfo.installer_url && (
+                          <button
+                            type="button"
+                            disabled={installingUpdate}
+                            onClick={handleInstallUpdate}
+                            className="keycap-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--accent)] text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>
+                              {installingUpdate
+                                ? 'Загрузка...'
+                                : `Обновить до v${updateInfo.latest_version}`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </section>

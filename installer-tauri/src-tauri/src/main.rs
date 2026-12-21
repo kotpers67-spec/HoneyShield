@@ -20,7 +20,7 @@ static APP_PAYLOAD: &[u8] = include_bytes!(env!("HS_BIN_PATH"));
 static WV2_SETUP: &[u8] = include_bytes!("G:/tmp/wv2/MicrosoftEdgeWebview2Setup.exe");
 static APP_ICON_ICO: &[u8] = include_bytes!("../icons/icon.ico");
 const CREATE_NO_WINDOW: u32 = 0x08000000;
-const APP_VERSION: &str = "2.3.1";
+const APP_VERSION: &str = "2.4.0";
 
 #[cfg(windows)]
 #[link(name = "dwmapi")]
@@ -524,11 +524,26 @@ async fn run_uninstall(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn launch_app(app: AppHandle, install_dir: String) -> Result<(), String> {
-    let exe = PathBuf::from(&install_dir).join("HoneyShield.exe");
-    Command::new(&exe)
-        .current_dir(&install_dir)
-        .spawn()
-        .map_err(|e| format!("Не удалось запустить HoneyShield: {e}"))?;
+    let dir = PathBuf::from(install_dir.trim());
+    let exe = dir.join("HoneyShield.exe");
+    if !exe.exists() {
+        return Err(format!("Файл не найден: {}", exe.to_string_lossy()));
+    }
+
+    let exe_str = exe.to_string_lossy().to_string();
+    let dir_str = dir.to_string_lossy().to_string();
+
+    // Launch detached through PowerShell Start-Process so the GUI survives installer exit
+    // and works cleanly across paths with spaces or Cyrillic characters.
+    let ps_launch = "Start-Process -FilePath $env:HS_EXE -WorkingDirectory $env:HS_DST";
+    if let Err(_) = run_ps_hidden(ps_launch, &[("HS_EXE", &exe_str), ("HS_DST", &dir_str)]) {
+        Command::new(&exe)
+            .current_dir(&dir)
+            .spawn()
+            .map_err(|e| format!("Не удалось запустить HoneyShield: {e}"))?;
+    }
+
+    thread::sleep(Duration::from_millis(200));
     app.exit(0);
     Ok(())
 }

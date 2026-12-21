@@ -1,6 +1,6 @@
 [package]
 name = "honeyshield"
-version = "1.0.0"
+version = "2.4.0"
 description = "HoneyShield — легкий антивирус-ловушка на Rust (ETW + WFP + YARA-X)"
 authors = ["HoneyShield"]
 edition = "2021"

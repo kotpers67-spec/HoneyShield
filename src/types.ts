@@ -75,7 +75,17 @@ export interface ProtectionStatus {
   wfp_blocks_count: number;
   trust_signed_microsoft: boolean;
   auto_quarantine: boolean;
+  auto_update?: boolean;
   data_dir: string;
+}
+
+export interface UpdateInfo {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  release_url: string;
+  installer_url?: string | null;
+  notes: string;
 }
 
 export interface ThreatAlertEvent {

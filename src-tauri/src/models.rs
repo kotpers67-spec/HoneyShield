@@ -91,7 +91,18 @@ pub struct ProtectionStatus {
     pub wfp_blocks_count: usize,
     pub trust_signed_microsoft: bool,
     pub auto_quarantine: bool,
+    pub auto_update: bool,
     pub data_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+    pub installer_url: Option<String>,
+    pub notes: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

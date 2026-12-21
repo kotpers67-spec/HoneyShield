@@ -113,6 +113,59 @@ fn is_scannable_file(path: &Path) -> bool {
     )
 }
 
+fn contains_ascii(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() || haystack.len() < needle.len() {
+        return false;
+    }
+    haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Detect legitimate compressed installers / self-extractors / runtimes
+/// (NSIS, Inno Setup, 7-Zip SFX, PyInstaller, WiX, Tauri/WebView2 bundles).
+fn is_known_installer_or_runtime(path_lower: &str, data: &[u8]) -> bool {
+    // Temp extraction directories created by Inno Setup, PyInstaller, and updaters
+    if path_lower.contains("\\temp\\is-")
+        || path_lower.contains("\\temp\\_mei")
+        || path_lower.contains("-updater-")
+    {
+        return true;
+    }
+
+    // Known installer / archive signatures inside the PE payload
+    const MARKERS: &[&[u8]] = &[
+        b"NullsoftInst",
+        b"Inno Setup",
+        b"7z\xbc\xaf\x27\x1c",
+        b"7-Zip",
+        b"pyi-runtime-tmpdir",
+        b"PyInstaller",
+        b"MSCF",
+        b"WiX",
+        b"WebView2",
+        b"tauri",
+    ];
+    MARKERS.iter().any(|m| contains_ascii(data, m))
+}
+
+/// Only raise a packed-PE heuristic when high entropy is paired with real
+/// suspicious API / exfiltration indicators (prevents false positives on
+/// normal compressed installers, launchers, and Rust/Go/PyInstaller binaries).
+fn has_suspicious_pe_indicators(data: &[u8]) -> bool {
+    const INDICATORS: &[&[u8]] = &[
+        b"WriteProcessMemory",
+        b"CreateRemoteThread",
+        b"VirtualAllocEx",
+        b"NtUnmapViewOfSection",
+        b"api.telegram.org/bot",
+        b"discord.com/api/webhooks",
+        b"vssadmin",
+        b"delete shadows",
+        b"FromBase64String",
+    ];
+    let hits = INDICATORS.iter().filter(|m| contains_ascii(data, m)).count();
+    hits >= 2
+}
+
 pub fn scan_paths(targets: Vec<PathBuf>, extra_yar_paths: &[String]) -> Result<ScanResult, String> {
     let start = Instant::now();
     let rules = compile_rules(extra_yar_paths)?;
@@ -166,8 +219,15 @@ pub fn scan_paths(targets: Vec<PathBuf>, extra_yar_paths: &[String]) -> Result<S
                     false
                 };
 
-                if is_pe && !is_signed && entropy > 7.45 && matched_rules.is_empty() {
-                    matched_rules.push("Heuristic_HighEntropy_Unsigned_PE".to_string());
+                let path_lower = path_str.to_lowercase();
+                if is_pe
+                    && !is_signed
+                    && entropy > 7.85
+                    && matched_rules.is_empty()
+                    && !is_known_installer_or_runtime(&path_lower, &data)
+                    && has_suspicious_pe_indicators(&data)
+                {
+                    matched_rules.push("Heuristic_Packed_Suspicious_PE".to_string());
                 }
 
                 if matched_rules.is_empty() {
@@ -237,6 +297,30 @@ mod tests {
         assert!(res.findings[0]
             .rules
             .contains(&"Stealer_Generic_Browser_And_Wallet_Harvester".to_string()));
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_no_false_positive_on_high_entropy_unsigned_installer() {
+        let tmp_dir = std::env::temp_dir().join(format!("hs_yara_fp_{}", Uuid::new_v4()));
+        fs::create_dir_all(&tmp_dir).unwrap();
+        let fake_setup = tmp_dir.join("Legit-Setup.exe");
+
+        // Deterministic pseudo-random high-entropy payload starting with MZ + Inno Setup marker
+        let mut buf = vec![b'M', b'Z', 0x90, 0x00];
+        buf.extend_from_slice(b"Inno Setup Setup Data");
+        let mut x: u32 = 0x12345678;
+        for _ in 0..4096 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            buf.push((x & 0xff) as u8);
+        }
+        fs::write(&fake_setup, &buf).unwrap();
+
+        let res = scan_paths(vec![tmp_dir.clone()], &[]).expect("scan failed");
+        assert_eq!(res.threats_found, 0);
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }

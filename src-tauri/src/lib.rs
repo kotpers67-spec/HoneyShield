@@ -4,11 +4,12 @@ mod monitor;
 mod response;
 mod scanner;
 mod state;
+mod updater;
 
 use chrono::Utc;
 use models::{
     ActivityLogEntry, DecoyEntry, DecoyStatus, LiveTcpConnection, ProtectionStatus, QuarantineItem,
-    QuarantineStatus, ScanResult, ThreatAlertEvent, WfpBlockEntry,
+    QuarantineStatus, ScanResult, ThreatAlertEvent, UpdateInfo, WfpBlockEntry,
 };
 use monitor::allowlist::is_process_allowlisted;
 use monitor::clipper_guard::start_clipper_guard;
@@ -360,6 +361,42 @@ fn export_logs(state: State<'_, Arc<AppState>>) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn set_auto_update(state: State<'_, Arc<AppState>>, enable: bool) -> ProtectionStatus {
+    state.set_auto_update(enable);
+    state.get_status()
+}
+
+#[tauri::command]
+async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let info = tokio::task::spawn_blocking(move || updater::check_latest_release(&current))
+        .await
+        .map_err(|e| format!("Ошибка потока проверки обновлений: {e}"))??;
+    if info.update_available {
+        state.push_log(
+            "info",
+            &format!("Доступно обновление HoneyShield v{}", info.latest_version),
+        );
+    }
+    Ok(info)
+}
+
+#[tauri::command]
+async fn install_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    installer_url: String,
+) -> Result<(), String> {
+    state.push_log("info", "Загрузка и запуск установщика обновления...");
+    tokio::task::spawn_blocking(move || updater::download_and_launch_installer(&installer_url))
+        .await
+        .map_err(|e| format!("Ошибка потока обновления: {e}"))??;
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
 async fn run_yara_scan(
     state: State<'_, Arc<AppState>>,
     custom_path: Option<String>,
@@ -531,6 +568,28 @@ pub fn run() {
                 );
             }
 
+            // Background Auto-Update check (only when enabled)
+            if state_for_etw.auto_update.load(Ordering::Relaxed) {
+                let s_upd = Arc::clone(&state_for_etw);
+                let a_upd = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(6));
+                    if !s_upd.auto_update.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let current = env!("CARGO_PKG_VERSION");
+                    if let Ok(info) = updater::check_latest_release(current) {
+                        if info.update_available {
+                            s_upd.push_log(
+                                "info",
+                                &format!("Найдено обновление HoneyShield v{}", info.latest_version),
+                            );
+                            let _ = a_upd.emit("update-available", info);
+                        }
+                    }
+                });
+            }
+
             if state_for_etw.is_admin {
                 state_for_etw.etw_running.store(true, Ordering::Relaxed);
                 let h_clone = handle.clone();
@@ -588,6 +647,9 @@ pub fn run() {
             add_allowlist_entry,
             remove_allowlist_entry,
             export_logs,
+            set_auto_update,
+            check_for_updates,
+            install_update,
             run_yara_scan,
             quarantine_scanned_file,
             run_protection_self_test,
