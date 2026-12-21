@@ -29,6 +29,7 @@ import { ThreatAlertModal } from './components/ThreatAlertModal';
 import { StylePickerGrid } from './components/StylePickerGrid';
 import { CommandPalette } from './components/CommandPalette';
 import { ToastContainer } from './components/ToastContainer';
+import { RingGauge } from './components/RingGauge';
 import { getContrastText } from './utils/contrast';
 import type {
   ActivityLogEntry,
@@ -51,12 +52,12 @@ import type {
   WidgetId,
 } from './types';
 
-const PREFS_KEY = 'honeyshield_ui_prefs_v2';
+const PREFS_KEY = 'honeyshield_ui_prefs_v3';
 
 const DEFAULT_PREFS: UiPreferences = {
-  uiStyle: 'swiss',
+  uiStyle: 'claymorphism',
   theme: 'dark',
-  accent: '#10b981',
+  accent: '#5b4ff0',
   glassEnabled: false,
   blurPx: 14,
   ambientEnabled: false,
@@ -444,7 +445,7 @@ export function App() {
       }`}
     >
       <WindowTitleBar
-        title="HoneyShield — Антивирус-ловушка"
+        title="HoneyShield"
         status={status}
         prefs={prefs}
         onUpdatePrefs={updatePrefs}
@@ -461,22 +462,38 @@ export function App() {
         )}
 
         <nav className="app-nav" aria-label="Основная навигация">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`nav-item ${tab === item.id ? 'is-active' : ''}`}
-            >
-              {item.icon}
-              <span className="nav-label truncate">{item.label}</span>
-              {typeof item.badge === 'number' && item.badge > 0 && (
-                <span className="nav-badge ml-auto px-2 py-0.5 text-[11px] font-mono-num rounded-full tactile-well text-[var(--accent)]">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          ))}
+          <div className="app-nav-list">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`nav-item ${tab === item.id ? 'is-active' : ''}`}
+              >
+                {item.icon}
+                <span className="nav-label truncate">{item.label}</span>
+                {typeof item.badge === 'number' && item.badge > 0 && (
+                  <span
+                    className="nav-badge ml-auto px-2 py-0.5 text-[11px] font-mono-num rounded-full"
+                    style={
+                      tab === item.id
+                        ? { backgroundColor: 'rgba(255,255,255,0.2)', color: '#ffffff' }
+                        : { backgroundColor: 'var(--bg-recessed)', color: 'var(--accent)' }
+                    }
+                  >
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div className="app-nav-footer nav-label mt-auto pt-3 border-t border-[var(--hairline)] px-2 space-y-0.5">
+            <div className="text-[11px] font-medium text-[var(--fg-muted)]">Ядро защиты</div>
+            <div className="text-[11px] font-mono-num text-[var(--fg-secondary)] truncate">
+              ETW + WFP • v2.2.0
+            </div>
+          </div>
         </nav>
 
         <main className="app-main space-y-6">
@@ -490,315 +507,308 @@ export function App() {
           )}
 
           {tab === 'dashboard' && (
-            <div className="space-y-6">
-              {/* Hero Protection Center Card */}
-              <section className="rounded-2xl tactile-card p-5 sm:p-6 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div
-                      className="w-12 h-12 rounded-2xl tactile-well flex items-center justify-center shrink-0"
-                      style={{
-                        borderColor: status?.etw_active
-                          ? 'color-mix(in srgb, var(--accent) 45%, var(--hairline))'
-                          : 'color-mix(in srgb, var(--accent-warm) 45%, var(--hairline))',
-                      }}
-                    >
-                      {status?.etw_active ? (
-                        <ShieldCheck className="w-6 h-6 text-[var(--accent)]" />
-                      ) : (
-                        <ShieldAlert className="w-6 h-6 text-[var(--accent-warm)]" />
-                      )}
+            <div className="space-y-5">
+              {/* Top Header Row (PC Bot Controller layout) */}
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-[28px] font-bold tracking-tight text-[var(--fg-primary)] leading-tight">
+                    Обзор
+                  </h1>
+                  <p className="text-xs text-[var(--fg-muted)] mt-0.5 font-mono-num">
+                    Обновлено в {new Date().toLocaleTimeString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => invoke<string>('export_logs').then((p) => addToast(`Журнал экспортирован: ${p}`, 'success')).catch((e) => addToast(String(e), 'error'))}
+                    className="keycap-btn px-4 py-2 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
+                  >
+                    <Activity className="w-3.5 h-3.5 text-[var(--fg-secondary)]" />
+                    Журнал
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => refreshAll().then(() => addToast('Данные обновлены', 'success'))}
+                    style={{
+                      background: 'linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 82%, #7c3aed))',
+                      color: accentText,
+                      boxShadow: '0 6px 16px color-mix(in srgb, var(--accent) 30%, transparent)',
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer transition-transform active:scale-95"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Обновить
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 1: 3 Ring Gauge Metric Cards (PC Bot Controller style) */}
+              <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="rounded-[20px] tactile-card p-5 flex items-center gap-4">
+                  <RingGauge
+                    percent={Math.round((activeModules / 4) * 100)}
+                    color="var(--accent)"
+                    icon={<ShieldCheck className="w-5 h-5" />}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--fg-secondary)]">Модули защиты</div>
+                    <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)] mt-0.5">
+                      {Math.round((activeModules / 4) * 100)}%
                     </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--fg-primary)]">
-                          Центр защиты
-                        </h1>
-                        <span
-                          className="text-[11px] font-mono-num px-2.5 py-0.5 rounded-full tactile-well"
-                          style={{
-                            color: status?.etw_active ? 'var(--accent)' : 'var(--accent-warm)',
-                          }}
-                        >
-                          {status?.etw_active
-                            ? `Активно ${activeModules}/4 модулей`
-                            : 'ETW приостановлен'}
-                        </span>
-                      </div>
-                      <p className="text-xs sm:text-sm text-[var(--fg-secondary)] truncate">
-                        ETW-приманки, WFP-фаервол, Crypto-Clipper Guard, VSS Guard и YARA-X
-                      </p>
+                    <div className="text-[11px] text-[var(--fg-muted)] mt-0.5 truncate">
+                      {activeModules} из 4 активны
                     </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)',
-                        }}
-                      >
-                        <Bug className="w-5 h-5 text-[var(--accent)]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
-                          ETW-монитор
-                        </div>
-                        <div className="text-xs text-[var(--fg-muted)] truncate">
-                          {status?.etw_active ? 'Перехват приманок активен' : 'Отключён'}
-                        </div>
-                      </div>
+                <div className="rounded-[20px] tactile-card p-5 flex items-center gap-4">
+                  <RingGauge
+                    percent={status?.active_decoys ? Math.min(100, status.active_decoys * 20) : 0}
+                    color="#10b981"
+                    icon={<Bug className="w-5 h-5" />}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--fg-secondary)]">Приманки</div>
+                    <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)] mt-0.5">
+                      {status?.active_decoys ?? 0}
                     </div>
-                    <TactileToggle
-                      checked={Boolean(status?.etw_active)}
-                      onChange={handleToggleEtw}
-                      label="Переключить ETW-монитор"
-                    />
+                    <div className="text-[11px] text-[var(--fg-muted)] mt-0.5 truncate">
+                      Срабатываний: {status?.triggered_count ?? 0}
+                    </div>
                   </div>
+                </div>
 
-                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: 'color-mix(in srgb, var(--accent-info) 16%, transparent)',
-                        }}
-                      >
-                        <WifiOff className="w-5 h-5 text-[var(--accent-info)]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
-                          WFP-фаервол
-                        </div>
-                        <div className="text-xs text-[var(--fg-muted)] truncate">
-                          {status?.wfp_active ? 'Ядро фильтрации активно' : 'Нужны права администратора'}
-                        </div>
-                      </div>
+                <div className="rounded-[20px] tactile-card p-5 flex items-center gap-4">
+                  <RingGauge
+                    percent={Math.min(100, ((status?.wfp_blocks_count ?? 0) + (status?.clipper_blocked_count ?? 0)) * 20)}
+                    color="#f59e0b"
+                    icon={<WifiOff className="w-5 h-5" />}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-[var(--fg-secondary)]">Блокировки</div>
+                    <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)] mt-0.5">
+                      {(status?.wfp_blocks_count ?? 0) + (status?.clipper_blocked_count ?? 0)}
                     </div>
-                    <TactileToggle
-                      checked={Boolean(status?.wfp_active)}
-                      onChange={() =>
-                        addToast(
-                          status?.is_admin
-                            ? 'WFP-фаервол управляется ядром и активен в режиме администратора'
-                            : 'Для работы WFP перезапустите HoneyShield от имени администратора',
-                          'info',
-                        )
-                      }
-                      disabled
-                      label="Статус WFP-фаервола"
-                    />
-                  </div>
-
-                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)',
-                        }}
-                      >
-                        <ClipboardCheck className="w-5 h-5 text-[var(--accent)]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
-                          Защита буфера
-                        </div>
-                        <div className="text-xs text-[var(--fg-muted)] truncate">
-                          {status?.clipper_guard_active ? 'Защита криптоадресов' : 'Отключена'}
-                        </div>
-                      </div>
+                    <div className="text-[11px] text-[var(--fg-muted)] mt-0.5 truncate">
+                      WFP: {status?.wfp_blocks_count ?? 0} • Буфер: {status?.clipper_blocked_count ?? 0}
                     </div>
-                    <TactileToggle
-                      checked={Boolean(status?.clipper_guard_active)}
-                      onChange={handleToggleClipper}
-                      label="Переключить защиту буфера"
-                    />
-                  </div>
-
-                  <div className="rounded-2xl tactile-well p-4 flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: 'color-mix(in srgb, var(--accent-warm) 16%, transparent)',
-                        }}
-                      >
-                        <Lock className="w-5 h-5 text-[var(--accent-warm)]" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">
-                          Защита копий (VSS)
-                        </div>
-                        <div className="text-xs text-[var(--fg-muted)] truncate">
-                          {status?.vss_guard_active ? 'Блокировка удаления копий' : 'Отключена'}
-                        </div>
-                      </div>
-                    </div>
-                    <TactileToggle
-                      checked={Boolean(status?.vss_guard_active)}
-                      onChange={handleToggleVss}
-                      label="Переключить защиту теневых копий"
-                    />
                   </div>
                 </div>
               </section>
 
-              {prefs.widgetOrder
-                .filter((w) => !prefs.hiddenWidgets.includes(w))
-                .map((widgetId) => {
-                  if (widgetId === 'status_cards') {
-                    return (
-                      <section key={widgetId} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="rounded-2xl tactile-card p-4 space-y-2">
-                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                            <span>Активные приманки</span>
-                            <Bug className="w-4 h-4 text-[var(--accent)]" />
-                          </div>
-                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
-                            {status?.active_decoys ?? 0}
-                          </div>
-                          <div className="text-[11px] text-[var(--fg-secondary)]">
-                            Браузеры, крипто, секреты
-                          </div>
-                        </div>
+              {/* Row 2: 2fr : 1fr Split (Modules List + Core Status Card) */}
+              <section className="grid grid-cols-1 lg:grid-cols-[1.85fr_1fr] gap-4">
+                <div className="rounded-[20px] tactile-card p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-[var(--fg-primary)]">Модули защиты</h2>
+                    <button
+                      type="button"
+                      onClick={() => setTab('settings')}
+                      className="text-xs font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      Все настройки &gt;
+                    </button>
+                  </div>
 
-                        <div className="rounded-2xl tactile-card p-4 space-y-2">
-                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                            <span>В карантине</span>
-                            <Lock className="w-4 h-4 text-[var(--accent-warm)]" />
-                          </div>
-                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
-                            {status?.quarantine_count ?? 0}
-                          </div>
-                          <div className="text-[11px] text-[var(--fg-secondary)]">
-                            Срабатываний: {status?.triggered_count ?? 0}
-                          </div>
+                  <div className="divide-y divide-[var(--hairline)]">
+                    <div className="py-3 flex items-center justify-between gap-4 first:pt-1">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: 'rgba(91, 79, 240, 0.14)', color: '#7c71ff' }}>
+                          <Bug className="w-5 h-5" />
                         </div>
-
-                        <div className="rounded-2xl tactile-card p-4 space-y-2">
-                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                            <span>WFP-блокировки</span>
-                            <WifiOff className="w-4 h-4 text-[var(--accent-info)]" />
-                          </div>
-                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
-                            {status?.wfp_blocks_count ?? 0}
-                          </div>
-                          <div className="text-[11px] text-[var(--fg-secondary)]">
-                            VSS Guard: {status?.vss_guard_active ? 'Активен' : 'Выкл'}
-                          </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">ETW-монитор</div>
+                          <div className="text-xs text-[var(--fg-muted)] truncate">Перехват обращений к приманкам</div>
                         </div>
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-[var(--fg-secondary)]">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: status?.etw_active ? '#10b981' : '#64748b' }} />
+                          {status?.etw_active ? 'Работает' : 'Остановлен'}
+                        </span>
+                        <TactileToggle checked={Boolean(status?.etw_active)} onChange={handleToggleEtw} label="Переключить ETW-монитор" />
+                      </div>
+                    </div>
 
-                        <div className="rounded-2xl tactile-card p-4 space-y-2">
-                          <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                            <span>Clipper Guard</span>
-                            <ClipboardCheck className="w-4 h-4 text-[var(--accent)]" />
-                          </div>
-                          <div className="text-2xl font-bold font-mono-num text-[var(--fg-primary)]">
-                            {status?.clipper_blocked_count ?? 0}
-                          </div>
-                          <div className="text-[11px] text-[var(--fg-secondary)]">
-                            {status?.clipper_guard_active ? 'Буфер защищён' : 'Отключён'}
-                          </div>
+                    <div className="py-3 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: 'rgba(59, 130, 246, 0.14)', color: '#60a5fa' }}>
+                          <WifiOff className="w-5 h-5" />
                         </div>
-                      </section>
-                    );
-                  }
-
-                  if (widgetId === 'quick_actions') {
-                    return (
-                      <section key={widgetId} className="rounded-2xl tactile-card p-5 space-y-4">
-                        <h2 className="text-sm font-semibold text-[var(--fg-primary)]">
-                          Быстрые действия
-                        </h2>
-                        <div className="flex flex-wrap gap-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTab('scanner');
-                              handleRunScan();
-                            }}
-                            style={{ color: accentText }}
-                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent)] text-xs font-bold flex items-center gap-2 cursor-pointer"
-                          >
-                            <Search className="w-4 h-4" />
-                            Быстрая проверка YARA-X
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleRunSelfTest}
-                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <Zap className="w-4 h-4 text-[var(--accent-warm)]" />
-                            Тест защиты (Симулятор)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => invoke('redeploy_decoys').then(refreshAll)}
-                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <RefreshCw className="w-4 h-4 text-[var(--accent)]" />
-                            Обновить приманки
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTab('network')}
-                            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
-                          >
-                            <Network className="w-4 h-4 text-[var(--accent-info)]" />
-                            Монитор сети (Live)
-                          </button>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">WFP-фаервол</div>
+                          <div className="text-xs text-[var(--fg-muted)] truncate">Блокировка сети в ядре Windows</div>
                         </div>
-                      </section>
-                    );
-                  }
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-[var(--fg-secondary)]">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: status?.wfp_active ? '#10b981' : '#f59e0b' }} />
+                          {status?.wfp_active ? 'Активен' : 'Нужен Админ'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => addToast(status?.is_admin ? 'WFP управляется ядром Windows' : 'Перезапустите от имени администратора', 'info')}
+                          className="h-7 px-3 rounded-full text-[11px] font-semibold border cursor-pointer transition-opacity hover:opacity-85 shrink-0"
+                          style={{
+                            backgroundColor: status?.wfp_active ? 'color-mix(in srgb, var(--accent) 16%, transparent)' : 'rgba(245, 158, 11, 0.14)',
+                            borderColor: status?.wfp_active ? 'color-mix(in srgb, var(--accent) 40%, transparent)' : 'rgba(245, 158, 11, 0.4)',
+                            color: status?.wfp_active ? 'var(--accent)' : '#f59e0b',
+                          }}
+                        >
+                          {status?.wfp_active ? 'Ядро ОС' : 'Ограничено'}
+                        </button>
+                      </div>
+                    </div>
 
-                  return (
-                    <section key={widgetId} className="rounded-2xl tactile-card p-5 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h2 className="text-sm font-semibold text-[var(--fg-primary)] flex items-center gap-2">
-                          <Activity className="w-4 h-4 text-[var(--accent)]" />
-                          Журнал событий
-                        </h2>
-                        <span className="text-xs font-mono-num text-[var(--fg-muted)]">
-                          {logs.length} записей
+                    <div className="py-3 flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#34d399' }}>
+                          <ClipboardCheck className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">Защита буфера</div>
+                          <div className="text-xs text-[var(--fg-muted)] truncate">Откат подмены криптокошельков</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-[var(--fg-secondary)]">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: status?.clipper_guard_active ? '#10b981' : '#64748b' }} />
+                          {status?.clipper_guard_active ? 'Работает' : 'Остановлен'}
+                        </span>
+                        <TactileToggle checked={Boolean(status?.clipper_guard_active)} onChange={handleToggleClipper} label="Переключить защиту буфера" />
+                      </div>
+                    </div>
+
+                    <div className="py-3 flex items-center justify-between gap-4 last:pb-1">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: 'rgba(245, 158, 11, 0.14)', color: '#fbbf24' }}>
+                          <Lock className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-[var(--fg-primary)] truncate">Защита копий (VSS)</div>
+                          <div className="text-xs text-[var(--fg-muted)] truncate">Блокировка удаления теневых копий</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-[var(--fg-secondary)]">
+                          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: status?.vss_guard_active ? '#10b981' : '#64748b' }} />
+                          {status?.vss_guard_active ? 'Работает' : 'Остановлен'}
+                        </span>
+                        <TactileToggle checked={Boolean(status?.vss_guard_active)} onChange={handleToggleVss} label="Переключить защиту теневых копий" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Right Core Status Card (like Telegram-bot card in PC Bot Controller) */}
+                <div className="rounded-[20px] tactile-card p-5 flex flex-col justify-between gap-5">
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: 'rgba(59, 130, 246, 0.16)', color: '#60a5fa' }}>
+                          <ShieldCheck className="w-4 h-4" />
+                        </div>
+                        <h2 className="text-base font-bold text-[var(--fg-primary)] truncate">Ядро HoneyShield</h2>
+                      </div>
+                      <span className="flex items-center gap-1.5 text-xs font-medium shrink-0" style={{ color: status?.etw_active ? '#10b981' : '#f59e0b' }}>
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: status?.etw_active ? '#10b981' : '#f59e0b' }} />
+                        {status?.etw_active ? 'На страже' : 'Ожидание'}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-[var(--hairline)] text-xs">
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-[var(--fg-muted)]">Права доступа</span>
+                        <span className="font-semibold text-[var(--fg-primary)]">{status?.is_admin ? 'Администратор' : 'Пользователь'}</span>
+                      </div>
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-[var(--fg-muted)]">Сканер YARA-X</span>
+                        <span className="font-semibold text-[var(--fg-primary)]">Готов</span>
+                      </div>
+                      <div className="py-2.5 flex items-center justify-between gap-2">
+                        <span className="text-[var(--fg-muted)]">В карантине</span>
+                        <span className="font-semibold font-mono-num text-[var(--fg-primary)]">
+                          {(() => {
+                            const n = status?.quarantine_count ?? 0;
+                            const mod10 = n % 10;
+                            const mod100 = n % 100;
+                            if (mod10 === 1 && mod100 !== 11) return `${n} файл`;
+                            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} файла`;
+                            return `${n} файлов`;
+                          })()}
                         </span>
                       </div>
-                      <div className="rounded-xl tactile-well p-3 max-h-56 overflow-y-auto space-y-2">
-                        {logs.length === 0 ? (
-                          <p className="text-xs text-[var(--fg-muted)]">Событий пока нет.</p>
-                        ) : (
-                          logs.slice(0, 25).map((log, i) => (
-                            <div
-                              key={i}
-                              className="flex items-start gap-2.5 text-xs border-b border-[var(--hairline)] pb-1.5 last:border-0"
-                            >
-                              <span className="font-mono-num text-[11px] text-[var(--fg-muted)] shrink-0">
-                                {new Date(log.timestamp).toLocaleTimeString()}
-                              </span>
-                              <span
-                                className="font-medium break-all"
-                                style={{
-                                  color:
-                                    log.level === 'critical'
-                                      ? 'var(--accent-danger)'
-                                      : log.level === 'warn'
-                                      ? 'var(--accent-warm)'
-                                      : 'var(--fg-secondary)',
-                                }}
-                              >
-                                {log.message}
-                              </span>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </section>
-                  );
-                })}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('scanner');
+                      handleRunScan();
+                    }}
+                    className="keycap-btn w-full py-2.5 rounded-xl bg-[var(--bg-recessed)] text-xs font-semibold text-[var(--fg-primary)] flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Search className="w-4 h-4 text-[var(--accent)]" />
+                    Быстрая проверка YARA-X
+                  </button>
+                </div>
+              </section>
+
+              {/* Row 3: Quick Actions Bar (4 tiles in a row, PC Bot Controller style) */}
+              <section className="space-y-3">
+                <h2 className="text-sm font-bold text-[var(--fg-primary)]">Быстрые действия</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <button
+                    type="button"
+                    onClick={handleRunSelfTest}
+                    className="rounded-2xl tactile-card p-4 flex items-center gap-3 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+                  >
+                    <Zap className="w-4 h-4 text-[var(--accent-warm)] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">Тест защиты</div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">Симулятор стиллера</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => invoke('redeploy_decoys').then(() => { refreshAll(); addToast('Приманки обновлены', 'success'); })}
+                    className="rounded-2xl tactile-card p-4 flex items-center gap-3 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">Обновить приманки</div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">Восстановить ловушки</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTab('network')}
+                    className="rounded-2xl tactile-card p-4 flex items-center gap-3 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+                  >
+                    <Network className="w-4 h-4 text-[var(--accent-info)] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--fg-primary)] truncate">Монитор сети</div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">Live TCP + WFP</div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTab('quarantine')}
+                    className="rounded-2xl tactile-card p-4 flex items-center gap-3 text-left hover:border-[var(--accent-danger)] transition-colors cursor-pointer"
+                  >
+                    <Lock className="w-4 h-4 text-[var(--accent-danger)] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--accent-danger)] truncate">Открыть карантин</div>
+                      <div className="text-[11px] text-[var(--fg-muted)] truncate">{status?.quarantine_count ?? 0} изолировано</div>
+                    </div>
+                  </button>
+                </div>
+              </section>
             </div>
           )}
 
