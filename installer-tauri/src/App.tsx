@@ -2,86 +2,28 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import {
-  ShieldCheck,
-  Minus,
-  X,
-  Folder,
-  FolderOpen,
-  Download,
-  Play,
-  Sun,
-  Moon,
-  ArrowRight,
-  ArrowLeft,
-  Bug,
-  WifiOff,
-  Lock,
-  Search,
-  Trash2,
-  Check,
-  Terminal,
-} from 'lucide-react';
+import { Sun, Moon, Minus, Square, X, FolderOpen, Rocket, Trash2 } from 'lucide-react';
+import appIcon from './assets/app_icon.png';
 
-interface InstallProgress {
+interface ProgressPayload {
   percent: number;
   message: string;
   log_line: string;
 }
 
-function TactileSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className="relative inline-flex items-center w-11 h-6 rounded-full cs-well p-0.5 cursor-pointer shrink-0"
-    >
-      <span
-        className="w-5 h-5 rounded-full flex items-center justify-center transition-transform duration-200"
-        style={{
-          transform: checked ? 'translateX(20px)' : 'translateX(0px)',
-          background: 'var(--bg-surface)',
-          border: '1px solid var(--border-medium)',
-        }}
-      >
-        <span
-          className="w-1.5 h-1.5 rounded-full"
-          style={{
-            backgroundColor: checked ? 'var(--accent)' : 'var(--fg-muted)',
-            boxShadow: checked ? '0 0 6px var(--accent)' : 'none',
-          }}
-        />
-      </span>
-    </button>
-  );
-}
-
-const STEPS = [
-  { id: 'welcome', num: '01', title: 'Обзор защиты' },
-  { id: 'options', num: '02', title: 'Путь и опции' },
-  { id: 'installing', num: '03', title: 'Установка' },
-  { id: 'done', num: '04', title: 'Готово' },
-] as const;
-
 export function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [uninstallMode, setUninstallMode] = useState(false);
-  const [step, setStep] = useState<'welcome' | 'options' | 'installing' | 'done'>('welcome');
-  const [installDir, setInstallDir] = useState('');
-  const [desktopShortcut, setDesktopShortcut] = useState(true);
-  const [startMenuShortcut, setStartMenuShortcut] = useState(true);
-  const [autoStart, setAutoStart] = useState(true);
-  const [installWebview2, setInstallWebview2] = useState(true);
-  const [wv2Installed, setWv2Installed] = useState(true);
-  const [progress, setProgress] = useState<InstallProgress>({
-    percent: 0,
-    message: 'Подготовка...',
-    log_line: '[init] HoneyShield Setup v1.2.0',
-  });
-  const [logs, setLogs] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [installDir, setInstallDir] = useState('C:\\Users\\User\\AppData\\Local\\Programs\\HoneyShield');
+  const [shortcuts, setShortcuts] = useState(true);
+  const [autostart, setAutostart] = useState(true);
+  const [installWv2, setInstallWv2] = useState(true);
+  const [wv2Present, setWv2Present] = useState(true);
+
+  const [phase, setPhase] = useState<'idle' | 'working' | 'done' | 'error'>('idle');
+  const [percent, setPercent] = useState(0);
+  const [statusLabel, setStatusLabel] = useState('Ожидание запуска');
+  const [errorText, setErrorText] = useState('');
 
   const appWindow = getCurrentWindow();
 
@@ -90,404 +32,429 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    invoke<string>('get_default_install_dir').then(setInstallDir).catch(() => {});
-    invoke<boolean>('check_webview2_installed').then(setWv2Installed).catch(() => {});
-    invoke<boolean>('is_uninstall_mode').then(setUninstallMode).catch(() => {});
+    invoke<string>('get_default_install_dir')
+      .then((d) => setInstallDir(d))
+      .catch(() => {});
+    invoke<boolean>('is_uninstall_mode')
+      .then((u) => setUninstallMode(u))
+      .catch(() => {});
+    invoke<boolean>('check_webview2_installed')
+      .then((present) => setWv2Present(present))
+      .catch(() => {});
 
-    const unlisten = listen<InstallProgress>('install-progress', (e) => {
-      setProgress(e.payload);
-      setLogs((prev) => [...prev, e.payload.log_line]);
-    });
-    return () => {
-      unlisten.then((u) => u()).catch(() => {});
-    };
+    let unlisten: (() => void) | undefined;
+    listen<ProgressPayload>('install-progress', (ev) => {
+      setPercent(ev.payload.percent);
+      setStatusLabel(ev.payload.message);
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => unlisten?.();
   }, []);
 
-  const handleDrag = (e: React.PointerEvent<HTMLElement>) => {
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
-    const target = e.target as HTMLElement;
-    if (target.closest('button, input, [data-no-drag]')) return;
+    if ((e.target as HTMLElement).closest('button, input, .status-pill')) return;
     appWindow.startDragging().catch(() => {});
   };
 
-  const handleBrowseDir = async () => {
+  const handleBrowse = async () => {
     try {
-      const selected = await invoke<string | null>('browse_install_dir');
-      if (selected) {
-        setInstallDir(selected);
-      }
+      const picked = await invoke<string | null>('browse_install_dir');
+      if (picked) setInstallDir(picked);
     } catch {
-      // ignore dialog cancel/error
+      // ignore cancelled dialog
     }
   };
 
-  const startInstall = async () => {
-    setError(null);
-    setLogs([]);
-    setStep('installing');
+  const handleInstall = async () => {
+    if (!installDir.trim()) return;
+    setPhase('working');
+    setErrorText('');
+    setPercent(5);
+    setStatusLabel('Подготовка установки...');
     try {
       await invoke('run_install', {
-        installDir,
-        desktopShortcut,
-        startMenuShortcut,
-        autoStart,
-        installWebview2,
+        installDir: installDir.trim(),
+        desktopShortcut: shortcuts,
+        startMenuShortcut: shortcuts,
+        autoStart: autostart,
+        installWebview2: installWv2,
       });
-      setStep('done');
-    } catch (e) {
-      setError(String(e));
-      setStep('options');
+      setPercent(100);
+      setStatusLabel('Установка завершена');
+      setPhase('done');
+    } catch (err) {
+      setErrorText(String(err));
+      setStatusLabel(String(err));
+      setPhase('error');
     }
   };
 
-  const startUninstall = async () => {
-    setError(null);
-    setStep('installing');
+  const handleUninstall = async () => {
+    setPhase('working');
+    setErrorText('');
+    setPercent(10);
+    setStatusLabel('Подготовка удаления...');
     try {
       await invoke('run_uninstall');
-      setStep('done');
-    } catch (e) {
-      setError(String(e));
-      setStep('welcome');
+      setPercent(100);
+      setStatusLabel('HoneyShield удалён с компьютера');
+      setPhase('done');
+    } catch (err) {
+      setErrorText(String(err));
+      setStatusLabel(String(err));
+      setPhase('error');
     }
   };
 
-  const activeIdx = STEPS.findIndex((s) => s.id === step);
+  const handleLaunch = () => {
+    invoke('launch_app', { installDir: installDir.trim() }).catch(() => {});
+  };
+
+  const toggleTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    if (document.startViewTransition) {
+      document.startViewTransition(() => setTheme(next));
+    } else {
+      setTheme(next);
+    }
+  };
+
+  const pillText =
+    phase === 'working'
+      ? uninstallMode
+        ? 'Удаление...'
+        : 'Идёт установка...'
+      : phase === 'done'
+        ? uninstallMode
+          ? 'Удалено'
+          : 'Установлено'
+        : phase === 'error'
+          ? 'Ошибка'
+          : uninstallMode
+            ? 'Готов к удалению'
+            : 'Готов к установке';
+
+  const pillColor =
+    phase === 'error'
+      ? 'var(--accent-danger)'
+      : phase === 'working'
+        ? 'var(--accent-warm)'
+        : 'var(--accent-ok)';
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[var(--bg-win)] border border-[var(--border-medium)]">
-      {/* CraftSphere-style Frameless Titlebar */}
-      <header
-        onPointerDown={handleDrag}
-        className="h-11 px-4 flex items-center justify-between select-none bg-[var(--bg-sidebar)] border-b border-[var(--border-subtle)]"
-      >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg cs-well flex items-center justify-center">
-            <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
-          </div>
-          <span className="text-sm font-semibold text-[var(--fg-primary)]">
-            {uninstallMode ? 'HoneyShield — Удаление' : 'HoneyShield 1.2.0 — Установщик'}
-          </span>
-        </div>
+    <div className="relative h-screen w-screen overflow-hidden">
+      <div className="ambient-glow" aria-hidden="true" />
+      <div className="ambient-glow-right" aria-hidden="true" />
 
-        <div className="flex items-center gap-1.5" data-no-drag>
-          <button
-            type="button"
-            aria-label="Сменить тему"
-            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--fg-secondary)] hover:bg-[var(--bg-surface)] cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            aria-label="Свернуть"
-            onClick={() => appWindow.minimize().catch(() => {})}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--fg-secondary)] hover:bg-[var(--bg-surface)] cursor-pointer"
-          >
-            <Minus className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            aria-label="Закрыть"
-            onClick={() => appWindow.close().catch(() => {})}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--fg-secondary)] hover:bg-[var(--accent-danger)] hover:text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </header>
-
-      {/* Main Split: Left Sidebar (220px) + Right Content */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Left Stepper Sidebar */}
-        <aside className="w-[220px] shrink-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] p-4 flex flex-col justify-between">
-          <div className="space-y-1.5">
-            <div className="px-2 pb-2 text-[10px] font-mono-num uppercase tracking-wider text-[var(--fg-muted)]">
-              Этапы установки
+      <main className="shell">
+        {/* Header Card (PC Bot Controller style) */}
+        <header
+          className="bento-card col-12 header-card"
+          onPointerDown={handleHeaderPointerDown}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src={appIcon}
+              alt="HoneyShield"
+              width={44}
+              height={44}
+              className="shrink-0 object-contain"
+              draggable={false}
+            />
+            <div className="min-w-0">
+              <div className="text-[17px] font-bold tracking-tight text-[var(--fg-primary)] leading-tight truncate">
+                HoneyShield
+              </div>
+              <div className="mono text-[11px] text-[var(--fg-muted)] tracking-wide truncate">
+                WINDOWS INSTALLER · v2.3.0
+              </div>
             </div>
-            {STEPS.map((s, idx) => {
-              const isActive = idx === activeIdx;
-              const isDone = idx < activeIdx;
-              return (
-                <div
-                  key={s.id}
-                  style={{
-                    backgroundColor: isActive ? 'var(--accent-dim)' : 'transparent',
-                    borderColor: isActive ? 'var(--accent-border)' : 'transparent',
-                  }}
-                  className="flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors"
-                >
-                  <span
-                    className="w-6 h-6 rounded-lg flex items-center justify-center text-[11px] font-mono-num font-bold shrink-0"
-                    style={{
-                      backgroundColor: isDone || isActive ? 'var(--accent)' : 'var(--bg-surface-2)',
-                      color: isDone || isActive ? '#0a0f0d' : 'var(--fg-muted)',
-                    }}
-                  >
-                    {isDone ? <Check className="w-3.5 h-3.5" /> : s.num}
-                  </span>
-                  <span
-                    className="text-xs font-medium truncate"
-                    style={{ color: isActive ? 'var(--fg-primary)' : 'var(--fg-secondary)' }}
-                  >
-                    {s.title}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="status-pill" aria-live="polite">
+              <span
+                className="dot-core"
+                style={{ backgroundColor: pillColor }}
+                aria-hidden="true"
+              />
+              <span>{pillText}</span>
+            </div>
+
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleTheme}
+              aria-label="Переключить тему"
+              title="Переключить тему"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => appWindow.minimize().catch(() => {})}
+              aria-label="Свернуть"
+              title="Свернуть"
+            >
+              <Minus className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => appWindow.toggleMaximize().catch(() => {})}
+              aria-label="Развернуть"
+              title="Развернуть"
+            >
+              <Square className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => appWindow.close().catch(() => {})}
+              aria-label="Закрыть"
+              title="Закрыть"
+              style={{ color: 'var(--accent-danger)' }}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Main Content Bento Row */}
+        {uninstallMode ? (
+          <section className="bento-card col-12 flex flex-col justify-between gap-6">
+            <div>
+              <h1 className="text-[26px] font-bold tracking-tight text-[var(--fg-primary)]">
+                Удаление HoneyShield
+              </h1>
+              <p className="text-[13px] text-[var(--fg-secondary)] mt-2 max-w-[62ch] leading-relaxed">
+                Будут остановлены фоновые процессы защиты, удалены ярлыки Windows, запись автозапуска и файлы программы из каталога установки.
+              </p>
+              <div className="mono text-xs text-[var(--fg-muted)] mt-3 px-3 py-2 rounded-xl bg-[var(--bg-recessed)] border border-[var(--hairline)] truncate">
+                {installDir}
+              </div>
+            </div>
+
+            <div>
+              <div className="progress-well" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+                <div className="progress-bar" style={{ width: `${percent}%` }} />
+              </div>
+              <div className="flex justify-between text-xs text-[var(--fg-secondary)] mt-2">
+                <span className="truncate pr-2">{statusLabel}</span>
+                <span className="mono shrink-0">{percent}%</span>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <>
+            {/* Col 7: Hero + Install Path + Progress */}
+            <section className="bento-card col-7 flex flex-col justify-between gap-5">
+              <div>
+                <div className="flex items-baseline justify-between gap-3 flex-wrap mb-2">
+                  <h1 className="text-[25px] font-bold tracking-tight text-[var(--fg-primary)] leading-tight">
+                    Установка защиты
+                  </h1>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="hand-note">быстрая настройка за минуту</span>
+                    <svg width="28" height="12" viewBox="0 0 32 14" fill="none" aria-hidden="true">
+                      <path
+                        className="draw-arrow"
+                        d="M2 11 C 11 3, 21 3, 29 9 M24 5 L30 9.5 L23.5 12"
+                        stroke="#f59e0b"
+                        strokeWidth="1.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
                   </span>
                 </div>
-              );
-            })}
-          </div>
 
-          <div className="cs-well p-3 space-y-1.5 text-[11px]">
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--fg-muted)]">Движок</span>
-              <span className="font-mono-num text-[var(--fg-primary)]">Rust + WebView2</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[var(--fg-muted)]">WebView2</span>
-              <span className="font-mono-num text-[var(--accent)]">
-                {wv2Installed ? 'Готов' : 'Вшит в setup'}
-              </span>
-            </div>
-          </div>
-        </aside>
-
-        {/* Right Screen */}
-        <main className="flex-1 p-6 flex flex-col justify-between gap-4 min-w-0 min-h-0 overflow-y-auto">
-          {error && (
-            <div className="p-3 rounded-xl cs-card border-[var(--accent-danger)]/50 text-xs text-[var(--accent-danger)]">
-              {error}
-            </div>
-          )}
-
-          {uninstallMode && step === 'welcome' && (
-            <>
-              <div className="cs-card p-6 space-y-3">
-                <h1 className="text-2xl font-bold text-[var(--fg-primary)]">Удалить HoneyShield?</h1>
-                <p className="text-sm text-[var(--fg-secondary)]">
-                  Будут удалены исполняемый файл, ярлыки, автозапуск и запись в системе Windows.
+                <p className="text-[13px] text-[var(--fg-secondary)] leading-relaxed">
+                  Установит HoneyShield, ETW-монитор приманок, блокировку сети WFP, защиту буфера от клипперов, защиту VSS и сканер YARA-X.
                 </p>
               </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={startUninstall}
-                  className="cs-btn px-5 py-2.5 rounded-xl bg-[var(--accent-danger)] text-white text-xs font-bold flex items-center gap-2 cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  Удалить полностью
-                </button>
-              </div>
-            </>
-          )}
 
-          {!uninstallMode && step === 'welcome' && (
-            <>
               <div className="space-y-4">
                 <div>
-                  <span className="text-[11px] font-mono-num uppercase tracking-wider text-[var(--accent)]">
-                    Endpoint Deception & Antivirus
-                  </span>
-                  <h1 className="text-2xl font-bold text-[var(--fg-primary)] mt-1">
-                    Добро пожаловать в HoneyShield
-                  </h1>
-                  <p className="text-sm text-[var(--fg-secondary)] mt-1">
-                    Быстрый антивирус-ловушка на Rust: перехватывает стиллеры за миллисекунды, отрезает интернет в ядре WFP и защищает буфер обмена.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="cs-card p-4 flex items-start gap-3">
-                    <Bug className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-[var(--fg-primary)]">Приманки ETW</div>
-                      <div className="text-[11px] text-[var(--fg-secondary)] mt-0.5">
-                        Перехват PID процесса на уровне ядра за &lt;10 мс
-                      </div>
-                    </div>
-                  </div>
-                  <div className="cs-card p-4 flex items-start gap-3">
-                    <WifiOff className="w-5 h-5 text-[var(--accent-info)] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-[var(--fg-primary)]">WFP Фаервол</div>
-                      <div className="text-[11px] text-[var(--fg-secondary)] mt-0.5">
-                        Мгновенная блокировка сети и Live-монитор TCP
-                      </div>
-                    </div>
-                  </div>
-                  <div className="cs-card p-4 flex items-start gap-3">
-                    <Lock className="w-5 h-5 text-[#f59e0b] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-[var(--fg-primary)]">Карантин и VSS Guard</div>
-                      <div className="text-[11px] text-[var(--fg-secondary)] mt-0.5">
-                        Изоляция AES/XOR + защита теневых копий
-                      </div>
-                    </div>
-                  </div>
-                  <div className="cs-card p-4 flex items-start gap-3">
-                    <Search className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
-                    <div>
-                      <div className="font-semibold text-[var(--fg-primary)]">Сканер YARA-X</div>
-                      <div className="text-[11px] text-[var(--fg-secondary)] mt-0.5">
-                        Быстрый движок VirusTotal + Crypto-Clipper Guard
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('options')}
-                  className="cs-btn px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer"
-                >
-                  Далее: Параметры
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </>
-          )}
-
-          {step === 'options' && (
-            <>
-              <div className="space-y-4">
-                <div>
-                  <h1 className="text-xl font-bold text-[var(--fg-primary)]">Путь и компоненты</h1>
-                  <p className="text-xs text-[var(--fg-secondary)] mt-0.5">
-                    Выберите каталог установки и системную интеграцию
-                  </p>
-                </div>
-
-                <div className="cs-card p-4 space-y-2">
-                  <label className="text-xs text-[var(--fg-secondary)] flex items-center gap-1.5">
-                    <Folder className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <label htmlFor="install-path" className="block text-[12px] font-medium text-[var(--fg-muted)] mb-2">
                     Папка установки
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5">
                     <input
+                      id="install-path"
                       type="text"
+                      className="recessed-input mono"
                       value={installDir}
+                      disabled={phase === 'working'}
                       onChange={(e) => setInstallDir(e.target.value)}
-                      className="flex-1 min-w-0 px-3 py-2 cs-well text-xs font-mono-num text-[var(--fg-primary)]"
                     />
                     <button
                       type="button"
-                      onClick={handleBrowseDir}
-                      className="cs-btn px-3.5 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-medium)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-1.5 shrink-0 cursor-pointer hover:border-[var(--accent-border)]"
+                      className="keycap-btn shrink-0"
+                      disabled={phase === 'working'}
+                      onClick={handleBrowse}
                     >
-                      <FolderOpen className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      Обзор...
+                      <FolderOpen className="w-4 h-4 text-[var(--accent)]" />
+                      <span>Обзор...</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="cs-card p-4 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span>Ярлык на Рабочем столе</span>
-                    <TactileSwitch checked={desktopShortcut} onChange={setDesktopShortcut} />
+                <div>
+                  <div className="progress-well" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+                    <div className="progress-bar" style={{ width: `${percent}%` }} />
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span>Ярлык в меню Пуск</span>
-                    <TactileSwitch checked={startMenuShortcut} onChange={setStartMenuShortcut} />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Автозапуск при старте Windows</span>
-                    <TactileSwitch checked={autoStart} onChange={setAutoStart} />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Вшитый WebView2 Runtime ({wv2Installed ? 'Обнаружен' : 'Установить оффлайн'})</span>
-                    <TactileSwitch checked={installWebview2} onChange={setInstallWebview2} />
+                  <div className="flex justify-between text-[12px] text-[var(--fg-secondary)] mt-2 gap-2">
+                    <span className="truncate" style={phase === 'error' ? { color: 'var(--accent-danger)' } : undefined}>
+                      {errorText || statusLabel}
+                    </span>
+                    <span className="mono shrink-0">{percent}%</span>
                   </div>
                 </div>
               </div>
+            </section>
 
-              <div className="flex items-center justify-between pt-2">
+            {/* Col 5: Tactile Switches Card */}
+            <section className="bento-card col-5 flex flex-col gap-3">
+              <h2 className="text-[13px] font-semibold text-[var(--fg-primary)] mb-0.5">
+                Параметры установки
+              </h2>
+
+              <div className="flex flex-col gap-3 flex-1 justify-center">
+                <div className="switch-row">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--fg-primary)] truncate">
+                      Ярлыки Windows
+                    </div>
+                    <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                      Рабочий стол и Меню Пуск
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={shortcuts}
+                    aria-label="Создать ярлыки"
+                    className="tactile-switch"
+                    disabled={phase === 'working'}
+                    onClick={() => setShortcuts((v) => !v)}
+                  >
+                    <span className="switch-thumb">
+                      <span className="switch-led" />
+                    </span>
+                  </button>
+                </div>
+
+                <div className="switch-row">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--fg-primary)] truncate">
+                      Автозапуск защиты
+                    </div>
+                    <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                      Запуск при входе в систему
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autostart}
+                    aria-label="Добавить в автозапуск"
+                    className="tactile-switch"
+                    disabled={phase === 'working'}
+                    onClick={() => setAutostart((v) => !v)}
+                  >
+                    <span className="switch-thumb">
+                      <span className="switch-led" />
+                    </span>
+                  </button>
+                </div>
+
+                <div className="switch-row">
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--fg-primary)] truncate">
+                      WebView2 Runtime
+                    </div>
+                    <div className="text-[11px] text-[var(--fg-muted)] truncate">
+                      {wv2Present ? 'Уже установлен в системе' : 'Установить автоматически'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={installWv2}
+                    aria-label="Установить WebView2"
+                    className="tactile-switch"
+                    disabled={phase === 'working'}
+                    onClick={() => setInstallWv2((v) => !v)}
+                  >
+                    <span className="switch-thumb">
+                      <span className="switch-led" />
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* Footer Actions Card */}
+        <footer className="bento-card col-12 flex items-center justify-between gap-4 py-3.5 px-5">
+          <span className="mono text-[11.5px] text-[var(--fg-muted)] truncate">
+            {phase === 'done' && !uninstallMode
+              ? `Готово: ${installDir}`
+              : 'WebView2 встроен · Windows 10/11 x64'}
+          </span>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              className="keycap-btn"
+              onClick={() => appWindow.close().catch(() => {})}
+            >
+              {phase === 'done' ? 'Закрыть' : 'Отмена'}
+            </button>
+
+            {uninstallMode ? (
+              phase !== 'done' && (
                 <button
                   type="button"
-                  onClick={() => setStep('welcome')}
-                  className="cs-btn px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-medium text-[var(--fg-secondary)] flex items-center gap-1.5 cursor-pointer"
+                  className="keycap-btn primary-cta danger-cta"
+                  disabled={phase === 'working'}
+                  onClick={handleUninstall}
                 >
-                  <ArrowLeft className="w-4 h-4" />
-                  Назад
+                  <Trash2 className="w-4 h-4" />
+                  <span>{phase === 'working' ? 'Удаление...' : 'Удалить'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={startInstall}
-                  className="cs-btn px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  Установить сейчас
-                </button>
-              </div>
-            </>
-          )}
-
-          {step === 'installing' && (
-            <div className="flex-1 flex flex-col justify-center gap-4 min-h-0">
-              <div className="cs-card p-5 space-y-3">
-                <div className="flex justify-between text-xs">
-                  <span className="text-[var(--fg-primary)] font-medium">{progress.message}</span>
-                  <span className="font-mono-num min-w-[4ch] text-right text-[var(--accent)] font-bold">
-                    {progress.percent}%
-                  </span>
-                </div>
-                <div className="w-full h-3 rounded-full cs-well overflow-hidden p-0.5">
-                  <div
-                    className="h-full rounded-full bg-[var(--accent)] transition-all duration-300"
-                    style={{ width: `${progress.percent}%` }}
-                  />
-                </div>
-              </div>
-
-              <div className="flex-1 cs-card p-4 flex flex-col gap-2 min-h-0">
-                <div className="text-[11px] font-mono-num text-[var(--fg-muted)] flex items-center gap-1.5">
-                  <Terminal className="w-3.5 h-3.5" />
-                  Журнал установки
-                </div>
-                <div className="flex-1 cs-well p-3 overflow-y-auto space-y-1 font-mono-num text-[11px] text-[var(--fg-secondary)]">
-                  {logs.map((line, i) => (
-                    <div key={i}>{line}</div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 'done' && (
-            <div className="flex-1 flex flex-col justify-center items-center cs-card p-8 space-y-5 text-center">
-              <div className="relative w-16 h-16 flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full border-2 border-[var(--accent)] pulse-ring" />
-                <div className="w-16 h-16 rounded-full cs-well flex items-center justify-center border border-[var(--accent)]/40">
-                  <svg className="w-8 h-8 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path className="check-draw" d="M5 13l4 4L19 7" />
-                  </svg>
-                </div>
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-[var(--fg-primary)]">
-                  {uninstallMode ? 'Удаление завершено' : 'HoneyShield установлен!'}
-                </h2>
-                <p className="text-xs text-[var(--fg-secondary)] mt-1 break-all">
-                  {uninstallMode ? 'Приложение удалено с компьютера.' : `Установлено в ${installDir}`}
-                </p>
-              </div>
-              {!uninstallMode && (
-                <button
-                  type="button"
-                  onClick={() => invoke('launch_app', { installDir })}
-                  className="cs-btn px-6 py-3 rounded-xl bg-[var(--accent)] text-[#0a0f0d] text-xs font-bold flex items-center gap-2 cursor-pointer"
-                >
-                  <Play className="w-4 h-4" />
-                  Запустить HoneyShield
-                </button>
-              )}
-            </div>
-          )}
-        </main>
-      </div>
+              )
+            ) : phase === 'done' ? (
+              <button
+                type="button"
+                className="keycap-btn primary-cta"
+                onClick={handleLaunch}
+              >
+                <Rocket className="w-4 h-4" />
+                <span>Запустить HoneyShield</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="keycap-btn primary-cta"
+                disabled={phase === 'working' || !installDir.trim()}
+                onClick={handleInstall}
+              >
+                <span>{phase === 'working' ? 'Установка...' : 'Установить'}</span>
+              </button>
+            )}
+          </div>
+        </footer>
+      </main>
     </div>
   );
 }
-
 export default App;
