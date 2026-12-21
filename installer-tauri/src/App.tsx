@@ -29,6 +29,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    invoke('set_window_theme', { dark: theme === 'dark' }).catch(() => {});
   }, [theme]);
 
   useEffect(() => {
@@ -171,7 +172,7 @@ export function App() {
                 HoneyShield
               </div>
               <div className="mono text-[11px] text-[var(--fg-muted)] tracking-wide truncate">
-                WINDOWS INSTALLER · v2.3.0
+                WINDOWS INSTALLER · v2.3.1
               </div>
             </div>
           </div>
