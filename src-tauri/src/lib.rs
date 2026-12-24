@@ -383,19 +383,13 @@ async fn check_for_updates(state: State<'_, Arc<AppState>>) -> Result<UpdateInfo
 
 #[tauri::command]
 async fn install_update(
-    app: AppHandle,
-    state: State<'_, Arc<AppState>>,
     installer_url: String,
 ) -> Result<(), String> {
-    state.push_log("info", "Загрузка и запуск установщика обновления...");
     tokio::task::spawn_blocking(move || updater::download_and_launch_installer(&installer_url))
         .await
-        .map_err(|e| format!("Ошибка потока обновления: {e}"))??;
-    std::thread::sleep(std::time::Duration::from_millis(250));
-    app.exit(0);
+        .map_err(|e| format!("Release page error: {e}"))??;
     Ok(())
 }
-
 #[tauri::command]
 async fn run_yara_scan(
     state: State<'_, Arc<AppState>>,
