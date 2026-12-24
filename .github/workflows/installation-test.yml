@@ -1,0 +1,66 @@
+name: Isolated Windows installer test
+on:
+  push:
+    branches: [telemetry-install-test-20261224]
+    paths: ['.github/workflows/installation-test.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install-test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and authenticate exact candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/17756180317/zip"
+          curl.exe --fail --location --silent --show-error --retry 2 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "$uri" --output candidate.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Artifact download failed' }
+          if ((Get-FileHash candidate.zip -Algorithm SHA256).Hash -ne '53b9ee06d0af915c0832c34948161f9fc08de866b858c9ea9b6ea6319e48df85') { throw 'Archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath candidate.zip -DestinationPath candidate
+          $setup = Get-Item -LiteralPath 'candidate/HoneyShield_2.4.1_x64-setup.exe'
+          $expected = '805633b4524f7da2262571f9494148fe23e301cb368388c833f7fc0a375ba19c'
+          if ((Get-FileHash $setup.FullName -Algorithm SHA256).Hash -ne $expected) { throw 'Installer SHA-256 mismatch' }
+          if (-not (Select-String -LiteralPath 'candidate/SHA256SUMS.txt' -SimpleMatch $expected -Quiet)) { throw 'Candidate manifest mismatch' }
+          Write-Host "Verified exact artifact and setup SHA-256: $expected"
+      - name: Install, verify and uninstall in clean hosted Windows VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Must run on Actions runner' }
+          $app = 'HoneyShield'
+          $version = '2.4.1'
+          $dest = Join-Path $env:RUNNER_TEMP "installer-test-$app"
+          if (Test-Path -LiteralPath $dest) { throw 'Test destination not clean' }
+          if ($dest.Contains(' ')) { throw 'Unexpected spaces in temp path' }
+          $keys = @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*')
+          function Find-Product { @(Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -eq $app }) }
+          if (@(Find-Product).Count -ne 0) { throw 'Pre-existing product detected' }
+          function Invoke-Bounded([string]$File, [string]$Arguments) {
+            $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru -WindowStyle Hidden
+            if (-not $process.WaitForExit(240000)) { Stop-Process -Id $process.Id -Force; throw 'Installer timed out' }
+            $process.Refresh()
+            if ($process.ExitCode -ne 0) { throw "Installer exit code $($process.ExitCode)" }
+            Write-Host "Exit code $($process.ExitCode)"
+          }
+          $setup = (Get-Item -LiteralPath 'candidate/HoneyShield_2.4.1_x64-setup.exe').FullName
+          Invoke-Bounded $setup "/S /D=$dest"
+          $exe = Get-Item -LiteralPath (Join-Path $dest 'honeyshield.exe')
+          $uninstaller = Get-Item -LiteralPath (Join-Path $dest 'uninstall.exe')
+          $productVersion = $exe.VersionInfo.ProductVersion
+          if ($productVersion -notmatch ('^' + [regex]::Escape($version) + '(?:[.]0)?$')) { throw "Installed executable version mismatch: $productVersion" }
+          $regs = @(Find-Product)
+          if ($regs.Count -ne 1 -or $regs[0].DisplayVersion -notmatch ('^' + [regex]::Escape($version) + '(?:[.]0)?$') -or -not $regs[0].UninstallString) { throw 'Missing or invalid uninstall registration' }
+          Write-Host "PASS installed executable: $($exe.Name), product version $productVersion, size $($exe.Length); registered uninstall entry $($regs[0].DisplayVersion)"
+          Invoke-Bounded $uninstaller.FullName '/S'
+          for ($i=0; $i -lt 30; $i++) {
+            if (-not (Test-Path -LiteralPath $exe.FullName) -and @(Find-Product).Count -eq 0) { break }
+            Start-Sleep -Seconds 2
+          }
+          if (Test-Path -LiteralPath $exe.FullName) { throw 'Installed executable remains after uninstall' }
+          if (@(Find-Product).Count -ne 0) { throw 'Uninstall registration remains' }
+          Write-Host 'PASS clean silent installation, executable/version/registration checks, silent uninstallation and cleanup. Application not launched; no telemetry consent or telemetry events.'
