@@ -1,3 +1,4 @@
+import { TelemetrySettings } from './TelemetrySettings';
 import { useEffect, useState, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -258,7 +259,7 @@ export function App() {
       const st = await invoke<ProtectionStatus>('set_auto_update', { enable });
       setStatus(st);
       addToast(
-        enable ? 'Автообновление включено' : 'Автообновление выключено',
+        enable ? 'Автопроверка обновлений включено' : 'Автопроверка обновлений выключено',
         'info',
       );
     } catch (e) {
@@ -287,12 +288,10 @@ export function App() {
     if (!updateInfo?.installer_url) return;
     setInstallingUpdate(true);
     try {
-      addToast('Загрузка установщика обновления...', 'info');
       await invoke('install_update', { installerUrl: updateInfo.installer_url });
-    } catch (e) {
-      addToast(String(e), 'error');
-      setInstallingUpdate(false);
-    }
+      addToast('Открыта официальная страница релизов.', 'info');
+    } catch (e) { addToast(String(e), 'error'); }
+    finally { setInstallingUpdate(false); }
   };
 
   const handleAddAllowlist = async (e: React.FormEvent) => {
@@ -1090,7 +1089,7 @@ export function App() {
                     <TactileToggle
                       checked={netAutoRefresh}
                       onChange={setNetAutoRefresh}
-                      label="Автообновление сети каждые 2 секунды"
+                      label="Автопроверка обновлений сети каждые 2 секунды"
                     />
                   </div>
                   <button
@@ -1492,16 +1491,16 @@ export function App() {
                       <div className="flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-xs font-medium text-[var(--fg-secondary)]">
-                            Автообновление приложения
+                            Автопроверка обновлений
                           </div>
                           <div className="text-[11px] text-[var(--fg-muted)] font-mono-num">
-                            Текущая версия: v{updateInfo?.current_version ?? '2.4.0'}
+                            Текущая версия: v{updateInfo?.current_version ?? '2.4.1'}
                           </div>
                         </div>
                         <TactileToggle
                           checked={status?.auto_update !== false}
                           onChange={handleToggleAutoUpdate}
-                          label="Переключить автообновление"
+                          label="Переключить автопроверку обновлений"
                         />
                       </div>
 
@@ -1526,8 +1525,8 @@ export function App() {
                             <Download className="w-3.5 h-3.5" />
                             <span>
                               {installingUpdate
-                                ? 'Загрузка...'
-                                : `Обновить до v${updateInfo.latest_version}`}
+                                ? 'Открытие...'
+                                : `Страница v${updateInfo.latest_version}`}
                             </span>
                           </button>
                         )}
@@ -1537,6 +1536,7 @@ export function App() {
                 </section>
               </div>
 
+              <TelemetrySettings />
               {/* Allowlist Manager */}
               <section className="rounded-2xl tactile-card p-5 space-y-4">
                 <div className="flex items-center justify-between gap-3">
