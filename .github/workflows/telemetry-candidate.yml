@@ -1,0 +1,42 @@
+name: Windows candidate build (no release)
+on:
+  push:
+    branches: [telemetry-build-20261224]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/telemetry-build-20261224'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target-candidate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify consent without sending any network events
+        run: node scripts/telemetry-ci.cjs
+      - name: Build Windows NSIS candidate
+        run: pnpm tauri build --bundles nsis
+      - name: Collect and hash local installer artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force candidate-output | Out-Null
+          $files = Get-ChildItem target-candidate/release/bundle/nsis -Filter '*.exe' -File -ErrorAction Stop
+          if (!$files) { throw 'No NSIS setup produced' }
+          foreach ($f in $files) { Copy-Item -LiteralPath $f.FullName -Destination candidate-output }
+          Get-ChildItem candidate-output -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$( $_.Hash.ToLowerInvariant() )  $( Split-Path $_.Path -Leaf )" } | Set-Content candidate-output/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HoneyShield-2.4.1-windows-candidate
+          path: candidate-output/*
+          if-no-files-found: error
+          retention-days: 3
