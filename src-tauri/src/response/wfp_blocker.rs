@@ -15,14 +15,27 @@ use windows::Win32::NetworkManagement::WindowsFilteringPlatform::{
 const HONEYSHIELD_SUBLAYER_GUID: GUID = GUID::from_u128(0x7a4e8c91_3b2d_4f19_9a88_1234567890ab);
 const RPC_C_AUTHN_DEFAULT: u32 = 0xFFFFFFFF;
 
-fn open_wfp_engine() -> Result<HANDLE, String> {
+struct WfpEngineGuard(HANDLE);
+
+impl Drop for WfpEngineGuard {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() && !self.0 .0.is_null() {
+            unsafe {
+                let _ = FwpmEngineClose0(self.0);
+            }
+        }
+    }
+}
+
+fn open_wfp_engine() -> Result<WfpEngineGuard, String> {
     let mut engine = HANDLE::default();
     let status = unsafe { FwpmEngineOpen0(PCWSTR::null(), RPC_C_AUTHN_DEFAULT, None, None, &mut engine) };
     if status != 0 {
         return Err(format!("FwpmEngineOpen0 error: 0x{status:08X} (требуются права администратора)"));
     }
-    ensure_sublayer(engine)?;
-    Ok(engine)
+    let guard = WfpEngineGuard(engine);
+    ensure_sublayer(guard.0)?;
+    Ok(guard)
 }
 
 fn ensure_sublayer(engine: HANDLE) -> Result<(), String> {
@@ -70,9 +83,6 @@ pub fn block_app_network(exe_path: &str) -> Result<Vec<u64>, String> {
 
     let app_status = unsafe { FwpmGetAppIdFromFileName0(PCWSTR(path_w.as_ptr()), &mut app_id_ptr) };
     if app_status != 0 || app_id_ptr.is_null() {
-        unsafe {
-            let _ = FwpmEngineClose0(engine);
-        }
         return Err(format!("FwpmGetAppIdFromFileName0 error: 0x{app_status:08X}"));
     }
 
@@ -97,8 +107,13 @@ pub fn block_app_network(exe_path: &str) -> Result<Vec<u64>, String> {
         condition.conditionValue.r#type = FWP_DATA_TYPE(FWP_BYTE_BLOB_TYPE.0);
         condition.conditionValue.Anonymous.byteBlob = app_id_ptr;
 
+        let filter_key = match GUID::new() {
+            Ok(g) => g,
+            Err(_) => continue,
+        };
+
         let mut filter = FWPM_FILTER0 {
-            filterKey: GUID::new().unwrap_or_default(),
+            filterKey: filter_key,
             displayData: FWPM_DISPLAY_DATA0 {
                 name: PWSTR(name_w.as_mut_ptr()),
                 description: PWSTR(desc_w.as_mut_ptr()),
@@ -122,7 +137,7 @@ pub fn block_app_network(exe_path: &str) -> Result<Vec<u64>, String> {
         filter.action.r#type = FWP_ACTION_BLOCK;
 
         let mut filter_id: u64 = 0;
-        let add_status = unsafe { FwpmFilterAdd0(engine, &filter, None, Some(&mut filter_id)) };
+        let add_status = unsafe { FwpmFilterAdd0(engine.0, &filter, None, Some(&mut filter_id)) };
         if add_status == 0 {
             filter_ids.push(filter_id);
         }
@@ -130,7 +145,6 @@ pub fn block_app_network(exe_path: &str) -> Result<Vec<u64>, String> {
 
     unsafe {
         FwpmFreeMemory0(&mut (app_id_ptr as *mut c_void));
-        let _ = FwpmEngineClose0(engine);
     }
 
     if filter_ids.is_empty() {
@@ -147,11 +161,8 @@ pub fn unblock_app_network(filter_ids: &[u64]) -> Result<(), String> {
     let engine = open_wfp_engine()?;
     for &fid in filter_ids {
         unsafe {
-            let _ = FwpmFilterDeleteById0(engine, fid);
+            let _ = FwpmFilterDeleteById0(engine.0, fid);
         }
-    }
-    unsafe {
-        let _ = FwpmEngineClose0(engine);
     }
     Ok(())
 }

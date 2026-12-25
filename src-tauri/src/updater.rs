@@ -25,7 +25,7 @@ fn parse_semver(v: &str) -> (u64, u64, u64) {
 pub fn check_latest_release(current_version: &str) -> Result<UpdateInfo, String> {
     let script = format!(
         "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; \
-         $hdr = @{{ 'User-Agent' = 'HoneyShield/{current_version}' }}; \
+         $hdr = @{{ 'User-Agent' = \"HoneyShield/$($env:HS_VER)\" }}; \
          $r = Invoke-RestMethod -Uri '{REPO_API_URL}' -Headers $hdr -TimeoutSec 12; \
          $asset = $r.assets | Where-Object {{ $_.name -like '*Setup*.exe' }} | Select-Object -First 1; \
          $obj = @{{ \
@@ -39,6 +39,7 @@ pub fn check_latest_release(current_version: &str) -> Result<UpdateInfo, String>
 
     let out = Command::new("powershell")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .env("HS_VER", current_version)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Не удалось проверить обновления: {e}"))?;

@@ -1,3 +1,4 @@
+use crate::models::{is_critical_os_process_name, is_lolbin_process_name};
 use std::path::Path;
 use windows::core::{GUID, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE};
@@ -7,68 +8,83 @@ use windows::Win32::Security::WinTrust::{
     WTD_REVOKE_NONE, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
 };
 
-const SYSTEM_SAFE_PROCESSES: &[&str] = &[
-    "system",
-    "idle",
-    "svchost.exe",
-    "services.exe",
-    "lsass.exe",
-    "csrss.exe",
-    "smss.exe",
-    "wininit.exe",
-    "winlogon.exe",
-    "dwm.exe",
-    "taskhostw.exe",
-    "searchindexer.exe",
-    "searchprotocolhost.exe",
-    "searchfilterhost.exe",
-    "msmpeng.exe",
-    "mpdefendercoreservice.exe",
-    "nissrv.exe",
-    "securityhealthservice.exe",
-    "smartscreen.exe",
-    "explorer.exe",
-    "honeyshield.exe",
-];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AllowlistDecision {
+    Allowlisted,
+    LolbinEnforce,
+    NotAllowlisted,
+}
 
-pub fn is_process_allowlisted(pid: u32, exe_path: &str, custom_allowlist: &[String], trust_signed: bool) -> bool {
+impl AllowlistDecision {
+    pub fn is_allowed(self) -> bool {
+        matches!(self, AllowlistDecision::Allowlisted)
+    }
+}
+
+fn normalize_path(path: &str) -> String {
+    let p = path.trim().replace('/', "\\").to_lowercase();
+    p.strip_prefix("\\\\?\\").unwrap_or(&p).to_string()
+}
+
+pub fn is_process_allowlisted(
+    pid: u32,
+    exe_path: &str,
+    custom_allowlist: &[String],
+    trust_signed: bool,
+) -> bool {
+    is_process_allowlisted_for_decoy(pid, exe_path, custom_allowlist, trust_signed).is_allowed()
+}
+
+pub fn is_process_allowlisted_for_decoy(
+    pid: u32,
+    exe_path: &str,
+    custom_allowlist: &[String],
+    trust_signed: bool,
+) -> AllowlistDecision {
     if pid <= 4 || pid == std::process::id() {
-        return true;
+        return AllowlistDecision::Allowlisted;
     }
 
-    let lower_path = exe_path.to_lowercase();
-    for allowed in custom_allowlist {
-        if lower_path == allowed.to_lowercase() {
-            return true;
-        }
-    }
-
+    let lower_path = normalize_path(exe_path);
     let file_name = Path::new(&lower_path)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
 
-    // Core Windows system binaries in System32 / Windows / Defender
-    if SYSTEM_SAFE_PROCESSES.contains(&file_name.as_str()) {
-        if lower_path.contains("\\windows\\") || lower_path.contains("\\program files\\windows defender\\") || file_name == "honeyshield.exe" {
-            return true;
+    // Critical OS processes (explorer.exe, lsass.exe, svchost.exe, Defender, HoneyShield)
+    if is_critical_os_process_name(&file_name, &lower_path) {
+        return AllowlistDecision::Allowlisted;
+    }
+
+    // Explicit user allowlist always wins
+    for allowed in custom_allowlist {
+        let allowed_norm = normalize_path(allowed);
+        if !allowed_norm.is_empty() && lower_path == allowed_norm {
+            return AllowlistDecision::Allowlisted;
         }
     }
 
+    // LOLBins / script interpreters are NEVER skipped by trust_signed on decoy triggers
+    if is_lolbin_process_name(&file_name) {
+        return AllowlistDecision::LolbinEnforce;
+    }
+
     if trust_signed && verify_authenticode_signature(exe_path) {
-        // Only trust signed system/OS utilities automatically if they reside in Windows/Program Files
         if lower_path.starts_with("c:\\windows\\")
             || lower_path.starts_with("c:\\program files\\")
             || lower_path.starts_with("c:\\program files (x86)\\")
         {
-            return true;
+            return AllowlistDecision::Allowlisted;
         }
     }
 
-    false
+    AllowlistDecision::NotAllowlisted
 }
 
 pub fn verify_authenticode_signature(exe_path: &str) -> bool {
+    if exe_path.trim().is_empty() {
+        return false;
+    }
     let path_w: Vec<u16> = exe_path.encode_utf16().chain(Some(0)).collect();
     let mut file_info = WINTRUST_FILE_INFO {
         cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
@@ -115,4 +131,45 @@ pub fn verify_authenticode_signature(exe_path: &str) -> bool {
     }
 
     status == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn critical_os_and_lolbin_safety_split() {
+        assert_eq!(
+            is_process_allowlisted_for_decoy(4, "", &[], true),
+            AllowlistDecision::Allowlisted
+        );
+        assert_eq!(
+            is_process_allowlisted_for_decoy(std::process::id(), "", &[], false),
+            AllowlistDecision::Allowlisted
+        );
+        assert_eq!(
+            is_process_allowlisted_for_decoy(1234, r"C:\Windows\explorer.exe", &[], false),
+            AllowlistDecision::Allowlisted
+        );
+        assert_eq!(
+            is_process_allowlisted_for_decoy(1234, r"C:\Temp\svchost.exe", &[], true),
+            AllowlistDecision::NotAllowlisted
+        );
+
+        // Signed LOLBin must NOT be skipped when trust_signed = true
+        let ps_path = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+        assert_eq!(
+            is_process_allowlisted_for_decoy(5555, ps_path, &[], true),
+            AllowlistDecision::LolbinEnforce
+        );
+        assert!(!is_process_allowlisted(5555, ps_path, &[], true));
+
+        // Explicit user allowlist overrides LOLBin enforcement
+        let custom = vec![ps_path.to_string()];
+        assert_eq!(
+            is_process_allowlisted_for_decoy(5555, ps_path, &custom, true),
+            AllowlistDecision::Allowlisted
+        );
+        assert!(is_process_allowlisted(5555, ps_path, &custom, true));
+    }
 }

@@ -1,7 +1,7 @@
 {
   "name": "honeyshield",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.5.1",
   "type": "module",
   "scripts": {
     "dev": "vite",

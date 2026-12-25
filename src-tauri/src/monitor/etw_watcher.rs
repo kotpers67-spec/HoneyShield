@@ -63,10 +63,10 @@ fn normalize_nt_path(nt_path: &str, device_map: &HashMap<String, String>) -> Str
     canon
 }
 
-fn path_matches_decoy(norm_path: &str, decoy: &str) -> bool {
+pub fn path_matches_decoy(norm_path: &str, decoy: &str) -> bool {
     let p = canonicalize_path_for_match(norm_path);
     let d = canonicalize_path_for_match(decoy);
-    !d.is_empty() && (p == d || p.starts_with(&d))
+    !d.is_empty() && (p == d || p.starts_with(&format!("{d}\\")))
 }
 
 fn extract_utf16_device_path(user_data: &[u8]) -> Option<String> {
@@ -230,7 +230,7 @@ pub fn start_etw_monitor(
 
         let ctx_addr = ctx_ptr as usize;
         // Spawn blocking ProcessTrace loop on dedicated thread
-        std::thread::Builder::new()
+        if let Err(e) = std::thread::Builder::new()
             .name("honeyshield-etw".to_string())
             .spawn(move || {
                 let handles = [trace_handle];
@@ -238,7 +238,17 @@ pub fn start_etw_monitor(
                 let _ = CloseTrace(trace_handle);
                 let _ = Box::from_raw(ctx_addr as *mut EtwContext);
             })
-            .map_err(|e| format!("Failed to spawn ETW thread: {e}"))?;
+        {
+            let _ = CloseTrace(trace_handle);
+            let _ = Box::from_raw(ctx_addr as *mut EtwContext);
+            let _ = ControlTraceW(
+                session_handle,
+                PCWSTR(session_w.as_ptr()),
+                props_ptr,
+                EVENT_TRACE_CONTROL_STOP,
+            );
+            return Err(format!("Failed to spawn ETW thread: {e}"));
+        }
     }
 
     Ok(())
@@ -286,5 +296,25 @@ mod tests {
         assert_eq!(norm, r"c:\users\test\seed.txt");
         assert!(path_matches_decoy(&norm, r"\\?\C:/Users/Test/seed.txt"));
         assert!(!path_matches_decoy(&norm, r"c:\users\other\seed.txt"));
+    }
+
+    #[test]
+    fn enforces_path_separator_boundary() {
+        assert!(!path_matches_decoy(
+            r"c:\decoys\.env.production",
+            r"c:\decoys\.env"
+        ));
+        assert!(!path_matches_decoy(
+            r"c:\decoys\login data_backup",
+            r"c:\decoys\login data"
+        ));
+        assert!(path_matches_decoy(
+            r"c:\decoys\login data",
+            r"c:\decoys\login data"
+        ));
+        assert!(path_matches_decoy(
+            r"c:\decoys\chrome\login data",
+            r"c:\decoys\chrome"
+        ));
     }
 }

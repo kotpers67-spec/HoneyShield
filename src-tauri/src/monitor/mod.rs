@@ -1,5 +1,9 @@
 pub mod allowlist;
 pub mod clipper_guard;
 pub mod etw_watcher;
+pub mod fs_decoy_watcher;
 pub mod net_monitor;
+pub mod proc_utils;
+pub mod process_monitor;
+pub mod startup_checker;
 pub mod vss_guard;

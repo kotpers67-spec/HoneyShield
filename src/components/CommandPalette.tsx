@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Bug,
+  Cpu,
+  ListChecks,
   Lock,
   Network,
   Palette,
@@ -8,6 +11,7 @@ import {
   ShieldCheck,
   Sliders,
   Sparkles,
+  Unlock,
   Zap,
 } from 'lucide-react';
 import type { TabId, ThemeMode, UiStyle } from '../types';
@@ -57,10 +61,34 @@ export function CommandPalette({
       {
         id: 'nav-decoys',
         group: 'Навигация',
-        label: 'Перейти: Приманки для стиллеров',
-        keywords: 'decoys приманки ловушки',
+        label: 'Перейти: Приманки и ловушки',
+        keywords: 'decoys приманки ловушки pipe registry credential',
         icon: <Bug className="w-4 h-4 text-[var(--accent)]" />,
         run: () => onNavigate('decoys'),
+      },
+      {
+        id: 'nav-processes',
+        group: 'Навигация',
+        label: 'Перейти: Монитор процессов',
+        keywords: 'processes процессы pid риск эвристика',
+        icon: <Cpu className="w-4 h-4 text-[var(--accent)]" />,
+        run: () => onNavigate('processes'),
+      },
+      {
+        id: 'nav-startup',
+        group: 'Навигация',
+        label: 'Перейти: Автозагрузка и службы',
+        keywords: 'startup автозагрузка службы задачи реестр',
+        icon: <ListChecks className="w-4 h-4 text-[var(--accent-info)]" />,
+        run: () => onNavigate('startup'),
+      },
+      {
+        id: 'nav-unlocker',
+        group: 'Навигация',
+        label: 'Перейти: Разблокировщик файлов',
+        keywords: 'unlocker lock разблокировка файл дескриптор drag drop',
+        icon: <Unlock className="w-4 h-4 text-[#10b981]" />,
+        run: () => onNavigate('unlocker'),
       },
       {
         id: 'nav-quarantine',
@@ -87,10 +115,18 @@ export function CommandPalette({
         run: () => onNavigate('scanner'),
       },
       {
+        id: 'nav-events',
+        group: 'Навигация',
+        label: 'Перейти: События и статистика',
+        keywords: 'events logs stats журнал события статистика sqlite',
+        icon: <Activity className="w-4 h-4 text-[var(--accent)]" />,
+        run: () => onNavigate('events'),
+      },
+      {
         id: 'nav-settings',
         group: 'Навигация',
-        label: 'Перейти: Стили, Настройки и Исключения',
-        keywords: 'settings настройки стили allowlist исключения',
+        label: 'Перейти: Стили, Настройки и Политика',
+        keywords: 'settings настройки стили allowlist исключения политика',
         icon: <Sliders className="w-4 h-4 text-[var(--fg-secondary)]" />,
         run: () => onNavigate('settings'),
       },
@@ -109,6 +145,22 @@ export function CommandPalette({
         keywords: 'self test симулятор тест защиты',
         icon: <Zap className="w-4 h-4 text-[var(--accent-warm)]" />,
         run: onRunSelfTest,
+      },
+      {
+        id: 'act-unlock',
+        group: 'Действия',
+        label: 'Открыть Разблокировщик файлов (Unlocker)',
+        keywords: 'unlock file unlocker разблокировать файл',
+        icon: <Unlock className="w-4 h-4 text-[#10b981]" />,
+        run: () => onNavigate('unlocker'),
+      },
+      {
+        id: 'act-proc-scan',
+        group: 'Действия',
+        label: 'Проверить запущенные процессы',
+        keywords: 'scan processes процессы проверка',
+        icon: <Cpu className="w-4 h-4 text-[var(--accent)]" />,
+        run: () => onNavigate('processes'),
       },
       {
         id: 'theme-dark',

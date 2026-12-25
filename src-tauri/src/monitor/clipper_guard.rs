@@ -1,8 +1,10 @@
+use crate::models::{EventCategory, EventLogEntry, EventSeverity};
+use crate::state::AppState;
 use regex::Regex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, OpenClipboard,
     SetClipboardData,
@@ -80,18 +82,50 @@ fn write_clipboard_text(text: &str) -> bool {
             };
             let ptr = GlobalLock(hmem) as *mut u16;
             if ptr.is_null() {
+                let _ = GlobalFree(hmem);
                 return false;
             }
             std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
             let _ = GlobalUnlock(hmem);
-            SetClipboardData(CF_UNICODETEXT, HANDLE(hmem.0)).is_ok()
+            let set_ok = SetClipboardData(CF_UNICODETEXT, HANDLE(hmem.0)).is_ok();
+            if !set_ok {
+                let _ = GlobalFree(hmem);
+            }
+            set_ok
         })();
         let _ = CloseClipboard();
         ok
     }
 }
 
+pub fn record_clipper_block(state: &AppState, original_addr: &str, hijacked_addr: &str) {
+    state.clipper_blocked_count.fetch_add(1, Ordering::Relaxed);
+    let _ = state.storage.increment_stat("clipper_blocked_total", 1);
+    let mut entry = EventLogEntry::new(
+        EventSeverity::High,
+        EventCategory::ClipperGuard,
+        "Перехват подмены крипто-адреса (Clipper)",
+        format!("CLIPPER GUARD: предотвращена подмена адреса {original_addr} -> {hijacked_addr}"),
+    );
+    entry.target_path = Some(original_addr.to_string());
+    entry.action_taken = Some(format!("Буфер обмена восстановлен (подмена {hijacked_addr})"));
+    state.record_event(entry);
+}
+
 pub fn start_clipper_guard(running: Arc<AtomicBool>, on_blocked: ClipperBlockedCallback) {
+    run_clipper_guard_loop(running, None, on_blocked);
+}
+
+pub fn start_clipper_guard_with_state(state: Arc<AppState>, on_blocked: ClipperBlockedCallback) {
+    let running = Arc::clone(&state.clipper_guard_active);
+    run_clipper_guard_loop(running, Some(state), on_blocked);
+}
+
+fn run_clipper_guard_loop(
+    running: Arc<AtomicBool>,
+    state: Option<Arc<AppState>>,
+    on_blocked: ClipperBlockedCallback,
+) {
     std::thread::Builder::new()
         .name("honeyshield-clipper-guard".to_string())
         .spawn(move || {
@@ -100,6 +134,11 @@ pub fn start_clipper_guard(running: Arc<AtomicBool>, on_blocked: ClipperBlockedC
             let mut ignore_next_seq = false;
 
             while running.load(Ordering::Relaxed) {
+                if let Some(ref st) = state {
+                    if !st.get_settings().clipper_guard_enabled {
+                        break;
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(160));
                 let seq = unsafe { GetClipboardSequenceNumber() };
                 if seq == last_seq {
@@ -127,6 +166,9 @@ pub fn start_clipper_guard(running: Arc<AtomicBool>, on_blocked: ClipperBlockedC
                         {
                             if write_clipboard_text(prev_addr) {
                                 ignore_next_seq = true;
+                            }
+                            if let Some(ref st) = state {
+                                record_clipper_block(st, prev_addr, &trimmed);
                             }
                             on_blocked(prev_addr.clone(), trimmed.clone());
                             continue;

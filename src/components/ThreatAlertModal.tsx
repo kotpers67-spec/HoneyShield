@@ -11,6 +11,7 @@ interface Props {
 export function ThreatAlertModal({ alert, onDelete, onKeep, onRestore }: Props) {
   if (!alert) return null;
   const item = alert.quarantine_item;
+  const isPidLessTamper = item.pid === 0 || !item.quarantine_path;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
@@ -22,7 +23,7 @@ export function ThreatAlertModal({ alert, onDelete, onKeep, onRestore }: Props) 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--accent-danger)]/20 text-[var(--accent-danger)]">
-                Угроза перехвачена
+                {isPidLessTamper ? 'Вмешательство в приманку' : 'Угроза перехвачена'}
               </span>
               <span className="text-xs font-mono-num text-[var(--accent)] flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5" />
@@ -30,7 +31,9 @@ export function ThreatAlertModal({ alert, onDelete, onKeep, onRestore }: Props) 
               </span>
             </div>
             <h2 className="text-lg font-bold text-[var(--fg-primary)] mt-1 truncate">
-              {item.process_name} (PID: {item.pid})
+              {isPidLessTamper
+                ? `${item.process_name} (без PID процесса)`
+                : `${item.process_name} (PID: ${item.pid})`}
             </h2>
             <p className="text-xs text-[var(--fg-secondary)] break-all mt-0.5">
               {item.original_path}
@@ -53,45 +56,61 @@ export function ThreatAlertModal({ alert, onDelete, onKeep, onRestore }: Props) 
             </span>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--fg-muted)]">Статус файла:</span>
+            <span className="text-[var(--fg-muted)]">Статус:</span>
             <span className="font-semibold text-[var(--accent-warm)] flex items-center gap-1">
               <Lock className="w-3.5 h-3.5" />
-              Заморожен и помещён в карантин
+              {isPidLessTamper
+                ? 'Обнаружено вмешательство в приманку (приманка восстановлена)'
+                : 'Заморожен и помещён в карантин'}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--fg-muted)]">SHA-256:</span>
-            <span className="font-mono-num text-[var(--fg-secondary)] truncate max-w-[280px]">
-              {item.sha256}
-            </span>
-          </div>
+          {item.sha256 && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[var(--fg-muted)]">SHA-256:</span>
+              <span className="font-mono-num text-[var(--fg-secondary)] truncate max-w-[280px]">
+                {item.sha256}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-          <button
-            type="button"
-            onClick={() => onRestore(item.id)}
-            className="keycap-btn px-3.5 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-secondary)] flex items-center gap-2 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-            Восстановить (Доверять)
-          </button>
-          <button
-            type="button"
-            onClick={onKeep}
-            className="keycap-btn px-3.5 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
-          >
-            <Lock className="w-4 h-4" />
-            Оставить в карантине
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(item.id)}
-            className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent-danger)] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-            Удалить навсегда
-          </button>
+          {!isPidLessTamper ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onRestore(item.id)}
+                className="keycap-btn px-3.5 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-secondary)] flex items-center gap-2 cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Восстановить (Доверять)
+              </button>
+              <button
+                type="button"
+                onClick={onKeep}
+                className="keycap-btn px-3.5 py-2.5 rounded-xl bg-[var(--bg-raised)] text-xs font-medium text-[var(--fg-primary)] flex items-center gap-2 cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+                Оставить в карантине
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(item.id)}
+                className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent-danger)] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                Удалить навсегда
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={onKeep}
+              className="keycap-btn px-4 py-2.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer"
+            >
+              Понятно
+            </button>
+          )}
         </div>
       </div>
     </div>

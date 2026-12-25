@@ -17,26 +17,29 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-base: #171923;
-  --bg-sidebar: #14161f;
-  --bg-raised: #1f2230;
-  --bg-recessed: #181b27;
-  --fg-primary: #f5f6fa;
-  --fg-secondary: rgba(245, 246, 250, 0.72);
-  --fg-muted: rgba(245, 246, 250, 0.48);
-  --hairline: rgba(255, 255, 255, 0.07);
-  --rim-top: rgba(255, 255, 255, 0.08);
-  --shadow-dark: rgba(0, 0, 0, 0.42);
-  --shadow-light: rgba(255, 255, 255, 0.035);
-  --glass-bg: rgba(31, 34, 48, 0.72);
+  --bg-base: #14161e;
+  --bg-sidebar: #11131a;
+  --bg-raised: #1d202d;
+  --bg-recessed: #11131a;
+  --fg-primary: #f4f5f9;
+  --fg-secondary: #c4c8d8;
+  --fg-muted: #8b92a9;
+  --hairline: rgba(255, 255, 255, 0.08);
+  --rim-top: rgba(255, 255, 255, 0.09);
+  --shadow-dark: rgba(0, 0, 0, 0.52);
+  --shadow-light: rgba(255, 255, 255, 0.04);
+  --glass-bg: rgba(29, 32, 45, 0.74);
   --glass-border: rgba(255, 255, 255, 0.12);
   --accent: #5b4ff0;
+  --accent-2: #8b5cf6;
+  --accent-ok: #10b981;
   --accent-warm: #f59e0b;
   --accent-info: #3b82f6;
   --accent-danger: #ef4444;
   --lg-blur: 14px;
-  --card-radius: 18px;
+  --card-radius: 22px;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 [data-theme="light"] {
@@ -44,16 +47,16 @@
   --bg-base: #eef0f8;
   --bg-sidebar: #f6f7fc;
   --bg-raised: #ffffff;
-  --bg-recessed: #f0f2f9;
-  --fg-primary: #111322;
-  --fg-secondary: rgba(17, 19, 34, 0.72);
-  --fg-muted: rgba(17, 19, 34, 0.5);
-  --hairline: rgba(17, 19, 34, 0.08);
+  --bg-recessed: #e6e9f4;
+  --fg-primary: #141624;
+  --fg-secondary: #393f57;
+  --fg-muted: #68708d;
+  --hairline: rgba(20, 22, 36, 0.08);
   --rim-top: rgba(255, 255, 255, 0.96);
-  --shadow-dark: rgba(46, 54, 96, 0.1);
-  --shadow-light: rgba(255, 255, 255, 0.92);
+  --shadow-dark: rgba(20, 22, 36, 0.11);
+  --shadow-light: rgba(255, 255, 255, 0.9);
   --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(17, 19, 34, 0.08);
+  --glass-border: rgba(20, 22, 36, 0.08);
 }
 
 [data-theme="classic"] {
@@ -105,8 +108,78 @@ html, body, #root {
   overflow: hidden;
   background-color: var(--bg-base);
   color: var(--fg-primary);
-  font-family: 'Inter', 'Segoe UI Variable', system-ui, sans-serif;
+  font-family: 'Onest', 'Segoe UI', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.hand-note {
+  font-family: 'Neucha', 'Segoe Script', cursive;
+  font-style: italic;
+  display: inline-block;
+  transform: skewX(-6deg) rotate(-1.5deg);
+  color: var(--accent-warm);
+  font-size: 0.95rem;
+  white-space: nowrap;
+}
+
+/* PC Bot Controller Tactile Switch with LED indicator */
+.tactile-switch {
+  position: relative;
+  width: 50px;
+  height: 28px;
+  min-width: 50px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--bg-base);
+  box-shadow:
+    inset 3px 3px 7px var(--shadow-dark),
+    inset -2px -2px 5px var(--shadow-light);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.tactile-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tactile-switch[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-base));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--hairline));
+}
+
+.switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bg-raised);
+  box-shadow: 2px 2px 6px var(--shadow-dark), -1px -1px 4px var(--shadow-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.3s var(--ease-spring);
+}
+
+.switch-led {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--fg-muted);
+  transition: background-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.tactile-switch[aria-checked="true"] .switch-thumb {
+  transform: translateX(22px);
+}
+
+.tactile-switch[aria-checked="true"] .switch-led {
+  background: var(--accent-ok);
+  box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
 }
 
 h1, h2, h3 {
@@ -404,6 +477,7 @@ p {
   max-width: calc(100% - 32px);
   border-radius: 9999px;
   flex-wrap: nowrap;
+  overflow-x: auto;
 }
 .workspace[data-nav-mode="floating"][data-nav-pos="top"] .app-main {
   padding-top: 96px;
@@ -417,6 +491,7 @@ p {
   max-width: calc(100% - 32px);
   border-radius: 9999px;
   flex-wrap: nowrap;
+  overflow-x: auto;
 }
 .workspace[data-nav-mode="floating"][data-nav-pos="bottom"] .app-main {
   padding-bottom: 96px;
@@ -434,6 +509,8 @@ p {
   flex-direction: column;
   align-items: stretch;
   padding: 12px;
+  overflow-y: auto;
+  max-height: 100%;
 }
 .workspace[data-nav-pos="left"] .app-nav-list,
 .workspace[data-nav-pos="right"] .app-nav-list {
@@ -444,18 +521,47 @@ p {
 .workspace[data-nav-pos="bottom"] .app-nav {
   flex-direction: row;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   padding: 6px 10px;
   gap: 4px;
   flex-wrap: nowrap;
   overflow-x: auto;
+  max-width: 100%;
 }
 .workspace[data-nav-pos="top"] .app-nav-list,
 .workspace[data-nav-pos="bottom"] .app-nav-list {
   flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
+  justify-content: safe center;
   gap: 4px;
+  max-width: 100%;
+}
+.workspace[data-nav-mode="docked"][data-nav-pos="top"] .app-nav-list,
+.workspace[data-nav-mode="docked"][data-nav-pos="bottom"] .app-nav-list,
+.workspace[data-nav-mode="bento"][data-nav-pos="top"] .app-nav-list,
+.workspace[data-nav-mode="bento"][data-nav-pos="bottom"] .app-nav-list {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.workspace[data-nav-pos="top"] .nav-item,
+.workspace[data-nav-pos="bottom"] .nav-item {
+  padding: 7px 10px;
+  font-size: 12px;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.workspace[data-nav-mode="floating"][data-nav-pos="top"] .app-nav-list,
+.workspace[data-nav-mode="floating"][data-nav-pos="bottom"] .app-nav-list {
+  gap: 2px;
+  overflow-x: auto;
+  justify-content: safe center;
+}
+.workspace[data-nav-mode="floating"][data-nav-pos="top"] .nav-item,
+.workspace[data-nav-mode="floating"][data-nav-pos="bottom"] .nav-item {
+  padding: 6px 9px;
+  font-size: 12px;
+  border-radius: 9999px;
 }
 .workspace[data-nav-pos="top"] .app-nav-footer,
 .workspace[data-nav-pos="bottom"] .app-nav-footer,

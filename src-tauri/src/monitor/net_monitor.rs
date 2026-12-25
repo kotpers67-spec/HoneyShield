@@ -38,29 +38,38 @@ fn tcp_state_label(state: u32) -> &'static str {
 pub fn list_active_tcp_connections() -> Result<Vec<LiveTcpConnection>, String> {
     unsafe {
         let mut size: u32 = 0;
-        let _ = GetExtendedTcpTable(
-            None,
-            &mut size,
-            false,
-            AF_INET.0 as u32,
-            TCP_TABLE_OWNER_PID_ALL,
-            0,
-        );
-        if size == 0 {
-            return Ok(Vec::new());
+        let mut buf: Vec<u8> = Vec::new();
+        let mut ok = false;
+        for _ in 0..3 {
+            let _ = GetExtendedTcpTable(
+                None,
+                &mut size,
+                false,
+                AF_INET.0 as u32,
+                TCP_TABLE_OWNER_PID_ALL,
+                0,
+            );
+            if size == 0 {
+                return Ok(Vec::new());
+            }
+            buf.resize(size as usize + 1024, 0);
+            let mut actual_size = buf.len() as u32;
+            let status = GetExtendedTcpTable(
+                Some(buf.as_mut_ptr() as *mut _),
+                &mut actual_size,
+                false,
+                AF_INET.0 as u32,
+                TCP_TABLE_OWNER_PID_ALL,
+                0,
+            );
+            if status == NO_ERROR.0 {
+                ok = true;
+                break;
+            }
+            size = actual_size;
         }
-
-        let mut buf = vec![0u8; size as usize];
-        let status = GetExtendedTcpTable(
-            Some(buf.as_mut_ptr() as *mut _),
-            &mut size,
-            false,
-            AF_INET.0 as u32,
-            TCP_TABLE_OWNER_PID_ALL,
-            0,
-        );
-        if status != NO_ERROR.0 {
-            return Err(format!("GetExtendedTcpTable error: {status}"));
+        if !ok {
+            return Err("GetExtendedTcpTable error: недостаточно буфера после повторов".to_string());
         }
 
         let table = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);

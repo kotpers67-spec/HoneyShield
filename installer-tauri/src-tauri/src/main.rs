@@ -20,7 +20,7 @@ static APP_PAYLOAD: &[u8] = include_bytes!(env!("HS_BIN_PATH"));
 static WV2_SETUP: &[u8] = include_bytes!("G:/tmp/wv2/MicrosoftEdgeWebview2Setup.exe");
 static APP_ICON_ICO: &[u8] = include_bytes!("../icons/icon.ico");
 const CREATE_NO_WINDOW: u32 = 0x08000000;
-const APP_VERSION: &str = "2.4.0";
+const APP_VERSION: &str = "2.5.1";
 
 #[cfg(windows)]
 #[link(name = "dwmapi")]
@@ -326,6 +326,17 @@ async fn run_install(
                     let _ = safe_write_replace(&uninst_path, &bytes, "uninstall.exe");
                 }
             }
+            if let Some(cur_dir) = cur_exe.parent() {
+                let wv2_dll_src = cur_dir.join("WebView2Loader.dll");
+                if wv2_dll_src.exists() {
+                    let wv2_dll_dst = dir.join("WebView2Loader.dll");
+                    if cur_dir.canonicalize().ok() != dir.canonicalize().ok() {
+                        if let Ok(dll_bytes) = fs::read(&wv2_dll_src) {
+                            let _ = safe_write_replace(&wv2_dll_dst, &dll_bytes, "WebView2Loader.dll");
+                        }
+                    }
+                }
+            }
         }
 
         let wv2_dst = dir.join("MicrosoftEdgeWebview2Setup.exe");
@@ -447,6 +458,20 @@ async fn run_install(
                     let _ = RegSetValueExW(run_key, w!("HoneyShield"), 0, REG_SZ, Some(bytes));
                     let _ = RegCloseKey(run_key);
                 }
+            } else {
+                let mut run_key = HKEY::default();
+                if RegOpenKeyExW(
+                    HKEY_CURRENT_USER,
+                    w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+                    0,
+                    KEY_WRITE,
+                    &mut run_key,
+                )
+                .is_ok()
+                {
+                    let _ = RegDeleteValueW(run_key, w!("HoneyShield"));
+                    let _ = RegCloseKey(run_key);
+                }
             }
         }
 
@@ -477,7 +502,11 @@ async fn run_uninstall(app: AppHandle) -> Result<(), String> {
             );
         };
 
-        let dir = PathBuf::from(get_default_install_dir());
+        let dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+            .filter(|d| d.join("HoneyShield.exe").exists())
+            .unwrap_or_else(|| PathBuf::from(get_default_install_dir()));
         emit_prog(25, "Остановка процессов HoneyShield...", "[stop] HoneyShield.exe");
         let _ = Command::new("taskkill")
             .args(["/IM", "HoneyShield.exe", "/F"])

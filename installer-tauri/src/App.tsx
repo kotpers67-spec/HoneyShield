@@ -179,7 +179,7 @@ export function App() {
                 HoneyShield
               </div>
               <div className="mono text-[11px] text-[var(--fg-muted)] tracking-wide truncate">
-                WINDOWS INSTALLER · v2.4.0
+                WINDOWS INSTALLER · v2.5.1
               </div>
             </div>
           </div>
